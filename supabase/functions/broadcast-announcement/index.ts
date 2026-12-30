@@ -128,7 +128,6 @@ export function createBroadcastAnnouncementHandler(env: Environment, fetcher = f
           apikey: serviceKey!,
           Authorization: `Bearer ${serviceKey}`,
           'Content-Type': 'application/json',
-          ...(body ? { Prefer: 'return=minimal' } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
         signal: AbortSignal.timeout(10_000),
