@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { Bell, ChevronLeft, Download, Laptop, LockKeyhole, LogOut, Monitor, RefreshCw, SlidersHorizontal, Smartphone } from 'lucide-react'
+import { Bell, ChevronLeft, Copy, Download, KeyRound, Laptop, LockKeyhole, LogOut, Monitor, Plug, RefreshCw, SlidersHorizontal, Smartphone } from 'lucide-react'
 import { Badge, Button, Card, InputField, Modal, ThemeToggle } from '../../components/ui'
 import type { Theme } from '../../app/theme'
-import { canManageAdministration, supabase, type Preferences, type Profile } from '../../lib/account'
+import { canManageAdministration, supabase, supabaseUrl, type Preferences, type Profile } from '../../lib/account'
+import { buildLocalStdioMcpConfig, buildRemoteHttpMcpConfig, getMcpEndpointUrl } from '../../lib/mcpConfig'
 import { APP_VERSION, checkForAppUpdate, type UpdateInfo } from '../../lib/updater'
 import { emailError } from '../../lib/validation'
 import { PasswordForm } from '../auth/Auth'
@@ -230,6 +231,94 @@ function UpdateSection({ initialUpdate, onUpdateFound }: {
   </Section>
 }
 
+function McpSection({ notify }: { notify: (message: string) => void }) {
+  const [tab, setTab] = useState<'http' | 'stdio'>('http')
+  const [tokenBusy, setTokenBusy] = useState(false)
+  const [status, setStatus] = useState('')
+  const [error, setError] = useState('')
+
+  const endpointUrl = getMcpEndpointUrl(supabaseUrl)
+  const snippet = tab === 'http'
+    ? buildRemoteHttpMcpConfig(endpointUrl)
+    : buildLocalStdioMcpConfig(supabaseUrl ?? '')
+
+  async function copyText(value: string, successMessage: string) {
+    setError('')
+    setStatus('')
+    try {
+      await navigator.clipboard.writeText(value)
+      setStatus(successMessage)
+      notify(successMessage)
+    } catch {
+      setError('Gagal menyalin ke clipboard. Salin teks secara manual.')
+    }
+  }
+
+  async function copySessionToken() {
+    if (!supabase) {
+      setError('Layanan akun belum tersedia.')
+      return
+    }
+    setTokenBusy(true)
+    setError('')
+    setStatus('')
+    try {
+      const { data, error: sessionError } = await supabase.auth.getSession()
+      const token = data.session?.access_token
+      if (sessionError || !token) {
+        setError('Sesi aktif tidak ditemukan. Masuk ulang untuk mendapatkan token.')
+        return
+      }
+      await navigator.clipboard.writeText(token)
+      setStatus('Token sesi tersalin')
+      notify('Token sesi tersalin')
+    } catch {
+      setError('Token sesi gagal disalin ke clipboard.')
+    } finally {
+      setTokenBusy(false)
+    }
+  }
+
+  return <Section id="mcp-integration" title="Integrasi AI (MCP)" icon={<Plug size={19} />}>
+    <p>Sambungkan Absenta ke asisten AI untuk memeriksa kalender, sisa cuti, antrean persetujuan, serta pratinjau, pengajuan, dan pembatalan cuti pribadi sesuai hak akses akun.</p>
+    {endpointUrl ? <>
+      <div className="mcp-endpoint">
+        <label htmlFor="mcp-endpoint-url" className="field-caption">URL endpoint Remote MCP</label>
+        <div className="mcp-endpoint-row">
+          <input id="mcp-endpoint-url" type="text" readOnly value={endpointUrl} />
+          <Button variant="secondary" onClick={() => void copyText(endpointUrl, 'URL endpoint MCP tersalin.')}>
+            <Copy size={16} aria-hidden="true" />Salin URL
+          </Button>
+        </div>
+      </div>
+      <div className="mcp-tabs" role="tablist" aria-label="Mode koneksi MCP">
+        <button id="mcp-tab-http" type="button" role="tab" aria-selected={tab === 'http'} aria-controls="mcp-panel-config"
+          className="mcp-tab" onClick={() => { setTab('http'); setStatus(''); setError('') }}>
+          Remote HTTP
+        </button>
+        <button id="mcp-tab-stdio" type="button" role="tab" aria-selected={tab === 'stdio'} aria-controls="mcp-panel-config"
+          className="mcp-tab" onClick={() => { setTab('stdio'); setStatus(''); setError('') }}>
+          Lokal stdio
+        </button>
+      </div>
+      <div id="mcp-panel-config" role="tabpanel" aria-labelledby={tab === 'http' ? 'mcp-tab-http' : 'mcp-tab-stdio'} className="mcp-panel">
+        <pre className="mcp-code"><code>{snippet}</code></pre>
+        <div className="form-actions">
+          <Button variant="secondary" onClick={() => void copyText(snippet, 'Konfigurasi MCP tersalin.')}>
+            <Copy size={16} aria-hidden="true" />Salin konfigurasi
+          </Button>
+          <Button variant="secondary" disabled={tokenBusy} onClick={() => void copySessionToken()}>
+            <KeyRound size={16} aria-hidden="true" />{tokenBusy ? 'Menyalin…' : 'Salin token sesi'}
+          </Button>
+        </div>
+      </div>
+      <p className="mcp-warning">Jangan bagikan token sesi kepada orang lain.</p>
+      {status && <p className="mcp-status" role="status">{status}</p>}
+      {error && <p className="field-error" role="alert">{error}</p>}
+    </> : <p className="field-error" role="alert">URL layanan belum dikonfigurasi pada build ini.</p>}
+  </Section>
+}
+
 export function Settings({ theme, setTheme, profile, device, signOut, notify, onPreferences, updateInfo, onUpdateFound }: {
   theme: Theme
   setTheme: (theme: Theme) => void
@@ -324,6 +413,7 @@ export function Settings({ theme, setTheme, profile, device, signOut, notify, on
             </label>)}
             {notificationError && <p className="field-error" role="alert">{notificationError}</p>}
           </Section>
+          <McpSection notify={notify} />
           {canManageAdministration(profile) && <AppSettings notify={notify} />}
           <div><Button variant="secondary" onClick={signOut}><LogOut size={17} aria-hidden="true" />Keluar</Button></div>
         </>}

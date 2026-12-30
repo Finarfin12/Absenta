@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareSemver, isTrustedReleaseUrl, parseAndroidUpdateManifest } from './updater'
+import { compareSemver, getLatestManifestUrl, isTrustedReleaseUrl, LATEST_MANIFEST_URL, parseAndroidUpdateManifest } from './updater'
 
 describe('updater semver & release manifest', () => {
   it('compares semver versions accurately', () => {
@@ -39,5 +39,11 @@ describe('updater semver & release manifest', () => {
       version: '0.2.0',
       android_apk_url: 'https://untrusted.example/Absenta.apk',
     }, '0.1.0')).toBeNull()
+  })
+
+  it('resolves the CORS-free app-update manifest URL with fallback', () => {
+    expect(getLatestManifestUrl('https://contoh.supabase.co/')).toBe('https://contoh.supabase.co/functions/v1/app-update')
+    expect(getLatestManifestUrl('  ')).toBe('https://ergirrjijqalrgpdudct.supabase.co/functions/v1/app-update')
+    expect(LATEST_MANIFEST_URL).toMatch(/\/functions\/v1\/app-update$/)
   })
 })

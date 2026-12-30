@@ -162,6 +162,10 @@ MCP Absenta memakai `@modelcontextprotocol/sdk` dalam **2 transport** dengan kon
   2. **Fallback:** Nager.Date API (`https://date.nager.at/api/v3/PublicHolidays/{year}/ID`) bila feed iCal tidak terjangkau.
 - **Aturan Merge Aman (`Upsert`):** Hanya menambahkan atau memperbarui tanggal untuk tahun yang diminta (`holiday_date` di tahun `year`), **tidak pernah menghapus** libur internal/custom perusahaan yang sudah dibuat HR. Mengembalikan ringkasan `{ year, source, total_fetched, inserted, updated, unchanged, items }`. Mendukung `dry_run: true` (pratinjau) dan `dry_run: false` (terapkan).
 
+### H. Safe-Area Android (*Edge-to-Edge*) & Panel Integrasi AI (MCP)
+- **Android Safe-Area:** `MainActivity.kt` menerapkan `ViewCompat.setOnApplyWindowInsetsListener` untuk `WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()` pada root container agar WebView otomatis berada di bawah status bar dan di atas navigation/gesture bar di Android 15+, diperkuat `viewport-fit=cover` dan `env(safe-area-inset-*)` di CSS.
+- **Panel `Integrasi AI (MCP)` di Pengaturan:** Membaca URL endpoint `absenta-mcp` dari `VITE_SUPABASE_URL` (`${url}/functions/v1/absenta-mcp`) dan membangun snippet JSON siap tempel untuk mode **Remote HTTP** dan **Lokal `stdio`**. Tombol **`Salin token sesi`** mengambil `access_token` sesi aktif dari `supabase.auth.getSession()` hanya saat diklik untuk disalin ke clipboard (tidak pernah merender nilai token mentah di DOM).
+
 ---
 
 ## 5. Manajemen Ruang Disk & Build Lokal

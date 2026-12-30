@@ -161,3 +161,19 @@ Setiap fase di bawah berdiri sendiri, memiliki kriteria lulus jelas, dan **didel
    - Tambahkan kontrol pemilihan tahun + tombol **`Sinkronkan libur nasional`** di panel Kalender Libur (hanya muncul untuk HR & Admin Aplikasi Utama), dengan indikator loading, pesan ringkasan hasil sinkronisasi, dan refresh daftar kalender otomatis.
    - Naikkan versi aplikasi di `package.json`, `src-tauri/tauri.conf.json`, dan `src-tauri/Cargo.toml` ke `0.1.1` untuk uji rilis Auto-Update `v0.1.0` → `v0.1.1`.
 3. **Verifikasi `T-17`:** Unit test parser iCal & klasifikasi (`Libur Nasional` / `Cuti Bersama` / `Hari Peringatan`) + fallback + guard peran, typecheck, `npm run build`, Vitest, dan `cargo check`.
+
+---
+
+## Fase 6.2 · Perbaikan Safe-Area Android & Panel Integrasi AI (MCP) di Pengaturan (`v0.1.2`)
+**Status saat ini:** Disiapkan untuk implementasi setelah rilis `v0.1.1` terbit  
+**Tujuan:** Memperbaiki header atas Android agar tidak menabrak status bar pada perangkat *edge-to-edge* (Android 15+) serta menghadirkan kartu **`Integrasi AI (MCP)`** di menu **Pengaturan** agar pengguna tahu dan mudah menyambungkan Absenta ke klien AI.
+
+**Tugas utama:**
+1. **Perbaikan Safe-Area Android:**
+   - Perbarui `src-tauri/gen/android/app/src/main/java/id/absenta/app/MainActivity.kt` dengan `ViewCompat.setOnApplyWindowInsetsListener` untuk `WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()` agar padding atas/bawah/kiri/kanan WebView selalu aman terhadap status bar dan gesture bar.
+   - Pastikan `index.html` memakai `viewport-fit=cover` dan `src/styles.css` memberi padding safe-area fallback (`env(safe-area-inset-top)` & `env(safe-area-inset-bottom)`) tanpa menggeser tampilan Desktop.
+2. **Panel `Integrasi AI (MCP)` di Pengaturan (`src/features/settings/SettingsPage.tsx` & `src/lib/mcpConfig.ts`):**
+   - Tambahkan helper murni `src/lib/mcpConfig.ts` untuk menyusun URL endpoint `absenta-mcp` dan snippet JSON konfigurasi **Remote HTTP** maupun **Lokal `stdio`** (tanpa menyisipkan token asli ke snippet).
+   - Tambahkan kartu **`Integrasi AI (MCP)`** di halaman **Pengaturan** (untuk semua peran yang sudah login): ringkasan kemampuan MCP, URL endpoint + tombol **`Salin URL`**, tab **Remote HTTP** / **Lokal (`stdio`)** + tombol **`Salin konfigurasi`**, serta tombol **`Salin token sesi`** (mengambil `access_token` aktif ke clipboard saat diklik, tidak ditampilkan terbuka di DOM, dengan pengingat singkat agar tidak dibagikan).
+3. **Naikkan versi ke `0.1.2`** di `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, dan `src-tauri/Cargo.lock`.
+4. **Verifikasi `T-18`:** Unit test Vitest untuk `src/lib/mcpConfig.ts`, `tsc --noEmit`, `npm run build`, `cargo check`, dan verifikasi tampilan Pengaturan (Desktop & Android, Terang & Gelap).

@@ -116,6 +116,8 @@ Mohon konfirmasi sebelum delegasi kode dimulai (jika disetujui sebagaimana adany
 - **AC-9.2:** **Windows Desktop** memakai `tauri-plugin-updater` yang memeriksa `latest.json` dari **GitHub Releases** secara berkala/saat dibuka serta menyediakan tombol `Periksa pembaruan` di **Pengaturan**, dengan verifikasi tanda tangan kriptografi sebelum memasang dan restart otomatis.
 - **AC-9.3:** **Android** memakai pemeriksa versi in-app terhadap `latest.json` dari **GitHub Releases** yang menampilkan banner & tombol `Unduh pembaruan` menuju aset `.apk` rilis terbaru (dan tetap tampil di **Pengaturan** dengan nomor versi saat ini).
 - **AC-9.4:** Di **Administrasi → Kalender Libur**, HR dan Admin Aplikasi Utama dapat menekan tombol **`Sinkronkan libur nasional`** untuk memilih tahun (mis. `2026`–`2030`) dan menarik daftar Libur Nasional, Cuti Bersama, serta Hari Peringatan resmi Indonesia secara otomatis ke tabel `holidays` (mode `upsert` aman tanpa menghapus entri khusus perusahaan, disertai ringkasan jumlah ditambah/diperbarui/tidak berubah).
+- **AC-9.5:** Pada **Android** (termasuk mode *edge-to-edge* Android 15+), header atas tidak menabrak status bar (jam/baterai) dan area bawah tidak terpotong gesture bar berkat penerapan `WindowInsets` safe-area native + CSS.
+- **AC-9.6:** Di menu **Pengaturan**, tersedia kartu **`Integrasi AI (MCP)`** untuk seluruh pengguna yang sudah login: menampilkan ringkasan kemampuan MCP sesuai hak akses akun, URL endpoint Remote MCP dengan tombol **`Salin URL`**, snippet konfigurasi siap tempel (tab **Remote HTTP** dan **Lokal `stdio`**) dengan tombol **`Salin konfigurasi`**, serta tombol **`Salin token sesi`** (token tidak ditampilkan terbuka di layar dan disertai pengingat keamanan singkat).
 
 ---
 

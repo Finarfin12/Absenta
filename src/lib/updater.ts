@@ -1,7 +1,15 @@
 import pkg from '../../package.json'
 
 export const APP_VERSION = pkg.version
-export const LATEST_MANIFEST_URL = 'https://github.com/Finarfin12/Absenta/releases/latest/download/latest.json'
+const DEFAULT_SUPABASE_URL = 'https://ergirrjijqalrgpdudct.supabase.co'
+
+export function getLatestManifestUrl(supabaseUrl?: string): string {
+  const raw = (supabaseUrl ?? (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? DEFAULT_SUPABASE_URL).trim()
+  const base = (raw || DEFAULT_SUPABASE_URL).replace(/\/+$/, '')
+  return `${base}/functions/v1/app-update`
+}
+
+export const LATEST_MANIFEST_URL = getLatestManifestUrl()
 
 const TRUSTED_RELEASE_HOSTS = new Set([
   'github.com',
