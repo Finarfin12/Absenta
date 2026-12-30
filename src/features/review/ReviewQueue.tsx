@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from 'react'
+import { FileDown } from 'lucide-react'
 import { Badge, Button, Card, Modal } from '../../components/ui'
 import { supabase } from '../../lib/account'
+import { isPendingOverdue } from '../../lib/dailySummary'
 import type { EmployeeRole } from '../../lib/leave'
 import { leaveBucket } from '../../lib/leave-api'
+import { downloadLeaveReceiptPdf } from '../../lib/leaveReceiptPdf'
 import { dateRange, displayStatus, durationLabels, formatDays, formatTime, LoadState, StatusBadge, TextArea, useLoad } from '../leave/shared'
 import { read, rpc, type ReviewApproval, type ReviewRow, type Summary } from './api'
 import { useMutation } from './fields'
@@ -16,13 +19,26 @@ export function ReviewQueue({ role, canManageAdmin, requestId, cancellations }: 
 }) {
   const base = cancellations ? '#/pembatalan' : '#/persetujuan'
   const { data, error, reload } = useLoad(base + (requestId ?? ''), async signal => {
-    const rows = await rpc<ReviewRow[]>('fn_review_workspace', { p_request: requestId ?? null, p_cancellations: cancellations }, signal)
+    let rows = await rpc<ReviewRow[]>('fn_review_workspace', { p_request: requestId ?? null, p_cancellations: cancellations }, signal)
     if (cancellations && requestId && !rows.length && role === 'hr') {
       // A cancellation notice still opens the request after HR records a decision.
-      return rpc<ReviewRow[]>('fn_review_workspace', { p_request: requestId, p_cancellations: false }, signal)
+      rows = await rpc<ReviewRow[]>('fn_review_workspace', { p_request: requestId, p_cancellations: false }, signal)
+    }
+    const missingIds = rows.filter(row => !row.created_at).map(row => row.id)
+    if (missingIds.length > 0 && supabase) {
+      try {
+        const meta = await supabase.from('leave_requests').select('id,created_at').in('id', missingIds).abortSignal(signal)
+        if (!meta.error && meta.data) {
+          const createdMap = new Map(meta.data.map(item => [item.id as string, item.created_at as string]))
+          rows = rows.map(row => ({ ...row, created_at: row.created_at ?? createdMap.get(row.id) }))
+        }
+      } catch {
+        // Keep queue rendering even if created_at metadata cannot be supplemented.
+      }
     }
     return rows
   })
+  const nowMs = Date.now()
   if (requestId) return <>
     <a className="button button-secondary review-back" href={base}>Kembali ke antrean</a>
     {!data ? <LoadState error={error} reload={reload} /> : data[0]
@@ -42,16 +58,22 @@ export function ReviewQueue({ role, canManageAdmin, requestId, cancellations }: 
     <Card className="leave-list" aria-label={cancellations ? 'Daftar pembatalan' : 'Daftar antrean persetujuan'}>
       {!data ? <div className="leave-empty"><LoadState error={error} reload={reload} /></div>
         : data.length === 0 ? <p className="leave-empty">Belum ada pengajuan dalam antrean.</p>
-        : <ul>{data.map(row => <li key={row.id}>
-          <a className="leave-request-link review-row" href={base + '/' + row.id}>
-            <div><strong>{row.employee_name}</strong><p>{row.unit_name} · {row.request_code}</p>
-              <p>{dateRange(row.start_date, row.end_date)} · {formatDays(row.working_days)}</p></div>
-            <div className="review-badges"><StatusBadge status={row.status} />
-              {row.approvals.some(a => a.delegated) && <Badge>Delegasi</Badge>}
-              {row.approvals.filter(a => a.on_leave).map(a => <Badge key={a.id} tone="warning">{a.role.toUpperCase()} sedang cuti</Badge>)}
-            </div>
-          </a>
-        </li>)}</ul>}
+        : <ul>{data.map(row => {
+          const overdue = (row.status === 'pending' || row.status === 'cancel_requested')
+            && !!row.created_at
+            && isPendingOverdue(row.created_at, nowMs)
+          return <li key={row.id}>
+            <a className="leave-request-link review-row" href={base + '/' + row.id}>
+              <div><strong>{row.employee_name}</strong><p>{row.unit_name} · {row.request_code}</p>
+                <p>{dateRange(row.start_date, row.end_date)} · {formatDays(row.working_days)}</p></div>
+              <div className="review-badges"><StatusBadge status={row.status} />
+                {overdue && <span className="badge overdue-badge">Menunggu &gt; 48 jam</span>}
+                {row.approvals.some(a => a.delegated) && <Badge>Delegasi</Badge>}
+                {row.approvals.filter(a => a.on_leave).map(a => <Badge key={a.id} tone="warning">{a.role.toUpperCase()} sedang cuti</Badge>)}
+              </div>
+            </a>
+          </li>
+        })}</ul>}
     </Card>
   </>
 }
@@ -72,12 +94,39 @@ function ReviewDetail({ row, cancellations, reload }: { row: ReviewRow; cancella
   const [decision, setDecision] = useState<Decision | null>(null)
   const [cancel, setCancel] = useState<boolean | null>(null)
   const [attachmentError, setAttachmentError] = useState('')
+  const [receiptBusy, setReceiptBusy] = useState(false)
   async function attachment() {
     try {
       const file = read(await supabase!.storage.from(leaveBucket).download(row.attachment_path!))
       const { downloadBlob } = await import('./download')
       await downloadBlob(file, row.request_code + '.' + row.attachment_path!.split('.').pop())
     } catch { setAttachmentError('Lampiran belum bisa diunduh.') }
+  }
+  async function receipt() {
+    if (receiptBusy) return
+    setAttachmentError('')
+    setReceiptBusy(true)
+    try {
+      await downloadLeaveReceiptPdf({
+        request_code: row.request_code,
+        employee_name: row.employee_name,
+        business_unit_name: row.unit_name,
+        start_date: row.start_date,
+        end_date: row.end_date,
+        duration_type: row.duration_type,
+        working_days: row.working_days,
+        approvals: row.approvals.map(item => ({
+          role: item.role,
+          name: item.acted_name ?? item.assigned_name,
+          status: item.status,
+          acted_at: item.acted_at,
+        })),
+      })
+    } catch {
+      setAttachmentError('Bukti cuti belum bisa diunduh.')
+    } finally {
+      setReceiptBusy(false)
+    }
   }
   return <>
     <div className="leave-heading"><div><h1>Detail pengajuan</h1><p>{row.request_code}</p></div>
@@ -91,8 +140,13 @@ function ReviewDetail({ row, cancellations, reload }: { row: ReviewRow; cancella
         <div><dt>Alasan cuti</dt><dd>{row.reason}</dd></div>
         {row.cancel_reason && <div><dt>Alasan pembatalan</dt><dd>{row.cancel_reason}</dd></div>}
       </dl>
-      {row.attachment_path && <div><Button variant="secondary" onClick={() => void attachment()}>Unduh lampiran</Button>
-        {attachmentError && <p className="field-error" role="alert">{attachmentError}</p>}</div>}
+      <div className="form-actions">
+        {row.attachment_path && <Button variant="secondary" onClick={() => void attachment()}>Unduh lampiran</Button>}
+        {row.status === 'approved' && <Button variant="secondary" disabled={receiptBusy} onClick={() => void receipt()}>
+          <FileDown size={17} aria-hidden="true" />{receiptBusy ? 'Menyiapkan PDF…' : 'Unduh bukti cuti'}
+        </Button>}
+      </div>
+      {attachmentError && <p className="field-error" role="alert">{attachmentError}</p>}
     </Card>
     <Card className="review-card">
       <h2>Linimasa persetujuan</h2>

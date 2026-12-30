@@ -1,15 +1,17 @@
 import { useState } from 'react'
-import { ArrowLeft, Download, Plus } from 'lucide-react'
+import { ArrowLeft, CalendarHeart, Download, FileDown, Plus, Users } from 'lucide-react'
 import { LeaveNav } from '../../app/LeaveNav'
-import { Button, Card, Modal } from '../../components/ui'
-import { supabase } from '../../lib/account'
+import { Badge, Button, Card, Modal } from '../../components/ui'
+import { supabase, type Profile } from '../../lib/account'
+import { formatHolidayCountdown, getNextOfficialHoliday, getTodayOnLeave } from '../../lib/dailySummary'
 import type { EmployeeRole } from '../../lib/leave'
 import {
-  cancelLeave, fetchBalance, getRequest, leaveBucket, listRequests, pageSize, type LeaveRequest, type LedgerEntry,
+  cancelLeave, fetchBalance, fetchCalendar, getRequest, leaveBucket, listRequests, pageSize, type LeaveRequest, type LedgerEntry,
 } from '../../lib/leave-api'
+import { downloadLeaveReceiptPdf } from '../../lib/leaveReceiptPdf'
 import { Calendar } from './Calendar'
 import { LeaveForm } from './LeaveForm'
-import { dateRange, displayStatus, durationLabels, formatDays, formatTime, LoadState, Pagination, StatusBadge, TextArea, today, useLoad } from './shared'
+import { dateRange, dateValue, displayStatus, durationLabels, formatDay, formatDays, formatTime, LoadState, Pagination, StatusBadge, TextArea, toDate, today, useLoad } from './shared'
 
 const leaveTitles = {
   account: 'Beranda', apply: 'Ajukan cuti', requests: 'Cuti saya', balance: 'Riwayat saldo',
@@ -18,20 +20,85 @@ export type LeavePage = keyof typeof leaveTitles
 const approvalLabels = { am: 'AM', pm: 'PM Unit', hr: 'HR', gm: 'GM' }
 const decisionLabels = { pending: 'Menunggu', approved: 'Disetujui', rejected: 'Ditolak' }
 
-export function LeavePages({ page, employee, role, canManageAdmin, requestId, editing }: {
-  page: LeavePage; employee: string; role: EmployeeRole; canManageAdmin: boolean; requestId?: string; editing: boolean
+function nextMonthEnd(isoDay: string) {
+  const date = toDate(isoDay)
+  date.setUTCMonth(date.getUTCMonth() + 2, 0)
+  return dateValue(date)
+}
+
+export function LeavePages({ page, employee, role, canManageAdmin, profile, requestId, editing }: {
+  page: LeavePage; employee: string; role: EmployeeRole; canManageAdmin: boolean; profile?: Profile; requestId?: string; editing: boolean
 }) {
   return <main id="main" className="leave-shell" tabIndex={-1}>
     <LeaveNav page={page} role={role} canManageAdmin={canManageAdmin} />
+    {page === 'account' && <DailySummaryCard />}
     {page === 'account' && <Calendar role={role} />}
     {page === 'apply' && <LeaveForm employee={employee} />}
-    {page === 'requests' && (requestId ? <Detail key={requestId} employee={employee} id={requestId} editing={editing} /> : <Requests employee={employee} />)}
+    {page === 'requests' && (requestId ? <Detail key={requestId} employee={employee} profile={profile} id={requestId} editing={editing} /> : <Requests employee={employee} />)}
     {page === 'balance' && <BalanceHistory employee={employee} />}
     {page === 'account' && <div className="form-actions">
       <a className="button button-secondary" href="#/profil">Lihat profil</a>
       <a className="button button-secondary" href="#/riwayat-saldo">Cek sisa cuti</a>
     </div>}
   </main>
+}
+
+function DailySummaryCard() {
+  const currentDay = today()
+  const rangeEnd = nextMonthEnd(currentDay)
+  const { data, error } = useLoad('daily-summary/' + currentDay, signal => fetchCalendar(currentDay, rangeEnd, 'all', signal))
+  const todayOnLeave = data
+    ? getTodayOnLeave(
+      data.leaves.map(item => ({
+        employee_name: item.name,
+        business_unit_name: item.unit,
+        start_date: item.start,
+        end_date: item.end,
+        status: item.status,
+      })),
+      currentDay,
+    )
+    : []
+  const nextHoliday = data
+    ? getNextOfficialHoliday(
+      data.holidays.map(item => ({
+        holiday_date: item.date,
+        name: item.name,
+        is_joint_leave: item.joint,
+        is_observance: item.is_observance,
+      })),
+      currentDay,
+    )
+    : null
+
+  return <Card className="daily-summary-card" aria-labelledby="daily-summary-title">
+    <h2 id="daily-summary-title">Cuti Hari Ini & Libur Terdekat</h2>
+    <div className="daily-summary-grid">
+      <div className="daily-summary-block">
+        <div className="daily-summary-heading"><Users size={16} aria-hidden="true" /><strong>Cuti hari ini</strong></div>
+        {!data ? <p>{error ? 'Ringkasan belum tersedia.' : 'Memuat ringkasan…'}</p>
+          : todayOnLeave.length === 0 ? <p>Tidak ada rekan yang cuti hari ini.</p>
+          : <ul className="daily-summary-list">{todayOnLeave.map((person, index) => <li key={index}>
+            <span className="daily-summary-name">{person.employee_name}</span>
+            {person.business_unit_name && <span className="daily-summary-unit">{person.business_unit_name}</span>}
+          </li>)}</ul>}
+      </div>
+      <div className="daily-summary-block">
+        <div className="daily-summary-heading"><CalendarHeart size={16} aria-hidden="true" /><strong>Libur terdekat</strong></div>
+        {!data ? <p>{error ? 'Jadwal libur belum tersedia.' : 'Memuat jadwal libur…'}</p>
+          : !nextHoliday ? <p>Belum ada libur resmi dalam rentang waktu ini.</p>
+          : <div className="daily-summary-holiday">
+            <div className="daily-summary-holiday-row">
+              <strong>{nextHoliday.name}</strong>
+              <Badge tone={nextHoliday.is_joint_leave ? 'warning' : 'accent'}>
+                {formatHolidayCountdown(nextHoliday.daysUntil)}
+              </Badge>
+            </div>
+            <p>{formatDay(nextHoliday.holiday_date)}{nextHoliday.is_joint_leave ? ' · Cuti bersama' : ' · Libur nasional'}</p>
+          </div>}
+      </div>
+    </div>
+  </Card>
 }
 
 function Requests({ employee }: { employee: string }) {
@@ -56,13 +123,44 @@ function Requests({ employee }: { employee: string }) {
   </>
 }
 
-function Detail({ employee, id, editing }: { employee: string; id: string; editing: boolean }) {
+function Detail({ employee, profile, id, editing }: { employee: string; profile?: Profile; id: string; editing: boolean }) {
   const { data, error, reload } = useLoad(employee + '/' + id + '/' + editing, signal => getRequest(employee, id, signal))
   const [cancel, setCancel] = useState(false)
   const [message, setMessage] = useState('')
   const [download, setDownload] = useState(false)
+  const [receiptBusy, setReceiptBusy] = useState(false)
   const editable = data?.status === 'pending' && data.end_date >= today()
   if (editing && data && editable) return <LeaveForm key={data.updated_at} request={data} employee={employee} />
+
+  async function downloadReceipt() {
+    if (!data || receiptBusy) return
+    setMessage('')
+    setReceiptBusy(true)
+    try {
+      await downloadLeaveReceiptPdf({
+        request_code: data.request_code,
+        employee_name: profile?.full_name ?? 'Karyawan',
+        employee_code: profile?.employee_code ?? null,
+        business_unit_name: profile?.business_units?.name ?? null,
+        start_date: data.start_date,
+        end_date: data.end_date,
+        duration_type: data.duration_type,
+        working_days: data.working_days,
+        approvals: data.leave_approvals
+          .slice()
+          .sort((a, b) => a.sequence_order - b.sequence_order)
+          .map(item => ({
+            role: item.approver_role,
+            status: item.status,
+            acted_at: item.acted_at,
+          })),
+      })
+    } catch {
+      setMessage('Bukti cuti belum bisa diunduh.')
+    } finally {
+      setReceiptBusy(false)
+    }
+  }
 
   async function downloadAttachment(path: string) {
     setMessage('')
@@ -103,6 +201,9 @@ function Detail({ employee, id, editing }: { employee: string; id: string; editi
           </Button>}
           {message && <p role="status">{message}</p>}
           <div className="form-actions">
+            {data.status === 'approved' && <Button variant="secondary" disabled={receiptBusy} onClick={() => void downloadReceipt()}>
+              <FileDown size={17} aria-hidden="true" />{receiptBusy ? 'Menyiapkan PDF…' : 'Unduh bukti cuti'}
+            </Button>}
             {editable && <>
               <a className="button button-primary" href={'#/cuti-saya/' + data.id + '/ubah'}>Ubah pengajuan</a>
               <Button variant="secondary" onClick={() => setCancel(true)}>Batalkan pengajuan</Button>

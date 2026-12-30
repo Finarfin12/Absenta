@@ -177,3 +177,21 @@ Setiap fase di bawah berdiri sendiri, memiliki kriteria lulus jelas, dan **didel
    - Tambahkan kartu **`Integrasi AI (MCP)`** di halaman **Pengaturan** (untuk semua peran yang sudah login): ringkasan kemampuan MCP, URL endpoint + tombol **`Salin URL`**, tab **Remote HTTP** / **Lokal (`stdio`)** + tombol **`Salin konfigurasi`**, serta tombol **`Salin token sesi`** (mengambil `access_token` aktif ke clipboard saat diklik, tidak ditampilkan terbuka di DOM, dengan pengingat singkat agar tidak dibagikan).
 3. **Naikkan versi ke `0.1.2`** di `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, dan `src-tauri/Cargo.lock`.
 4. **Verifikasi `T-18`:** Unit test Vitest untuk `src/lib/mcpConfig.ts`, `tsc --noEmit`, `npm run build`, `cargo check`, dan verifikasi tampilan Pengaturan (Desktop & Android, Terang & Gelap).
+
+---
+
+## Fase 6.3 · Peningkatan Produktivitas Harian & Uji Auto-Update (`v0.1.3`)
+**Status saat ini:** Disiapkan untuk implementasi setelah rilis `v0.1.2` terbit  
+**Tujuan:** Menghadirkan 4 fitur produktivitas harian yang langsung terasa oleh karyawan & penyetuju sekaligus menjadi rilis uji nyata Auto-Update `v0.1.2 → v0.1.3` di Windows dan Android.
+
+**Tugas utama:**
+1. **Kartu `Cuti Hari Ini & Libur Terdekat` di Beranda (`src/features/leave/LeavePages.tsx` + helper murni `src/lib/dailySummary.ts`):**
+   - Ambil jadwal dari `fn_leave_calendar` (bulan ini + bulan berikutnya) dan tampilkan rekan yang sedang cuti hari ini (hanya nama & unit, tanpa alasan) + tanggal & hitung mundur hari libur nasional/cuti bersama terdekat (tidak memasukkan `is_observance`).
+2. **Unduh Bukti Persetujuan Cuti (PDF) (`src/lib/leaveReceiptPdf.ts` + detail pengajuan):**
+   - Tambahkan tombol **`Unduh bukti cuti`** pada pengajuan berstatus `approved` untuk menghasilkan PDF resmi berisi identitas karyawan, periode cuti, durasi hari kerja, status, dan jejak penyetuju (`PM`/`AM`/`HR`/`GM`) menggunakan `jspdf` dan mekanisme simpan file yang sudah kompatibel dengan Tauri Windows & Android.
+3. **Filter Bisnis Unit & Pencarian Nama di Kalender (`src/features/calendar/Calendar.tsx`):**
+   - Tambahkan filter dropdown Bisnis Unit (`Semua unit` + daftar unit dari data kalender) dan input pencarian nama karyawan secara langsung, dengan tombol reset filter bila aktif.
+4. **Lencana `Menunggu > 48 jam` di Antrean Persetujuan (`src/features/review/...` + `src/lib/dailySummary.ts`):**
+   - Tampilkan lencana kontras tinggi **`Menunggu > 48 jam`** untuk item antrean persetujuan yang berumur lebih dari 48 jam sejak dibuat.
+5. **Naikkan versi ke `0.1.3`** di `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, dan `src-tauri/Cargo.lock`.
+6. **Verifikasi `T-19`:** Unit test Vitest untuk `dailySummary.ts` (cuti hari ini, libur terdekat melewati `is_observance`, filter unit/nama kalender, dan deteksi `> 48 jam`), `tsc --noEmit`, `npm run build`, semua tes Vitest, dan `cargo check --offline`.

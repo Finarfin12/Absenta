@@ -427,3 +427,53 @@ a.notification-item:hover, button.notification-item:hover { background: var(--su
 }
 .mcp-warning { margin-top: 12px; font-size: 13px; color: var(--warning); }
 .mcp-status { margin-top: 8px; font-size: 13px; color: var(--success); }
+
+.daily-summary-card { padding: 16px 20px; margin-bottom: 14px; display: grid; gap: 12px; }
+.daily-summary-card h2 { font-size: 16px; }
+.daily-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.daily-summary-block { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.daily-summary-heading { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); font-size: 14px; }
+.daily-summary-list { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.daily-summary-list li {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px;
+  background: var(--surface-alt); border: 1px solid var(--border); font-size: 13px;
+}
+.daily-summary-name { color: var(--ink); font-weight: 600; }
+.daily-summary-unit { color: var(--muted); }
+.daily-summary-holiday { display: grid; gap: 4px; }
+.daily-summary-holiday-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.daily-summary-holiday p { font-size: 13px; }
+
+.calendar-filter-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+}
+.calendar-filter-bar select {
+  min-height: 44px; padding: 6px 12px; border: 1px solid var(--control);
+  border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px;
+}
+.calendar-search-wrap { position: relative; flex: 1 1 200px; min-width: 0; display: flex; align-items: center; }
+.calendar-search-icon { position: absolute; left: 12px; color: var(--muted); pointer-events: none; }
+.calendar-search-wrap input {
+  width: 100%; min-width: 0; min-height: 44px; padding: 6px 12px 6px 36px;
+  border: 1px solid var(--control); border-radius: var(--radius);
+  background: var(--surface); color: var(--ink); font: inherit; font-size: 14px;
+}
+
+.overdue-badge {
+  background: #FEF2F2;
+  color: #991B1B;
+  border: 1px solid #FECACA;
+  font-weight: 700;
+}
+:root[data-theme='dark'] .overdue-badge {
+  background: #451A1E;
+  color: #FECACA;
+  border-color: #7F1D1D;
+}
+
+@media (max-width: 600px) {
+  .daily-summary-card { padding: 14px; }
+  .daily-summary-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}

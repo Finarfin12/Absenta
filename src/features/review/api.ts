@@ -15,7 +15,7 @@ export type ReportRow = {
 }
 export type ReviewRow = ReportRow & {
   id: string; duration_type: Duration; reason: string | null; cancel_reason: string | null
-  attachment_path: string | null; approvals: ReviewApproval[]
+  attachment_path: string | null; approvals: ReviewApproval[]; created_at?: string
 }
 export type Report = { rows: ReportRow[]; count: number; days: number }
 export type Summary = { pending: number; on_leave_today: number; approved_days_this_month: number }

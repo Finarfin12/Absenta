@@ -166,6 +166,12 @@ MCP Absenta memakai `@modelcontextprotocol/sdk` dalam **2 transport** dengan kon
 - **Android Safe-Area:** `MainActivity.kt` menerapkan `ViewCompat.setOnApplyWindowInsetsListener` untuk `WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()` pada root container agar WebView otomatis berada di bawah status bar dan di atas navigation/gesture bar di Android 15+, diperkuat `viewport-fit=cover` dan `env(safe-area-inset-*)` di CSS.
 - **Panel `Integrasi AI (MCP)` di Pengaturan:** Membaca URL endpoint `absenta-mcp` dari `VITE_SUPABASE_URL` (`${url}/functions/v1/absenta-mcp`) dan membangun snippet JSON siap tempel untuk mode **Remote HTTP** dan **Lokal `stdio`**. Tombol **`Salin token sesi`** mengambil `access_token` sesi aktif dari `supabase.auth.getSession()` hanya saat diklik untuk disalin ke clipboard (tidak pernah merender nilai token mentah di DOM).
 
+### I. Peningkatan Produktivitas Harian (`v0.1.3`)
+- **Ringkasan Beranda (`Cuti Hari Ini & Libur Terdekat`):** Memanfaatkan RPC `fn_leave_calendar` (yang sudah patuh privasi RLS) untuk rentang bulan berjalan & bulan berikutnya guna merangkum karyawan yang cuti hari ini serta libur resmi (`not is_observance`) terdekat berikutnya beserta selisih hari.
+- **Bukti Persetujuan Cuti (PDF):** Memanfaatkan `jspdf` yang sudah tersedia di aplikasi untuk merender dokumen PDF 1 halaman yang rapi (header Absenta, identitas karyawan, periode & jumlah hari kerja, status, serta daftar penyetuju beserta tanggal/waktu persetujuan) dan menyimpannya melalui helper unduhan lintas platform (`Windows` & `Android`).
+- **Filter & Pencarian Kalender:** Penyaringan sisi klien atas hasil `fn_leave_calendar` berdasarkan `business_unit_name` dan pencocokan substring nama karyawan (case-insensitive) tanpa menambah query berulang ke database.
+- **Lencana SLA Persetujuan (`> 48 jam`):** Helper murni `isPendingOverdue(createdAtIso, nowMs, thresholdHours = 48)` yang dipakai di daftar antrean persetujuan `PM`/`AM`/`HR`/`GM`.
+
 ---
 
 ## 5. Manajemen Ruang Disk & Build Lokal

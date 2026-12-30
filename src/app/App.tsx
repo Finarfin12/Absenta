@@ -261,7 +261,7 @@ export function App() {
     </main>}>
       <LeavePages key={account.profile.id} page={page} employee={account.profile.id}
         role={account.profile.role} canManageAdmin={canManageAdministration(account.profile)}
-        requestId={requestMatch?.[1]} editing={!!requestMatch?.[2]} />
+        profile={account.profile} requestId={requestMatch?.[1]} editing={!!requestMatch?.[2]} />
     </Suspense>}
     {isReviewPage(page) && account && <Suspense fallback={<main id="main" className="leave-shell" tabIndex={-1}>
       <h1>{title}</h1><p role="status">Memuat halaman?</p>

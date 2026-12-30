@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Info, Plus, Radio } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Info, Plus, Radio, Search } from 'lucide-react'
 import { Badge, Button, Card } from '../../components/ui'
 import { roleLabel, supabase } from '../../lib/account'
+import { filterCalendarEntries } from '../../lib/dailySummary'
 import { holidayCategory, holidayLabels } from '../../lib/holiday'
 import { calendarDays, type EmployeeRole } from '../../lib/leave'
 import { fetchCalendar, type CalendarData, type CalendarLeave, type Scope } from '../../lib/leave-api'
@@ -31,6 +32,8 @@ export function Calendar({ role }: { role: EmployeeRole }) {
   const [selected, setSelected] = useState(localDay)
   const [month, setMonth] = useState(localDay.slice(0, 7) + '-01')
   const [scope, setScope] = useState<Scope>('all')
+  const [unitFilter, setUnitFilter] = useState('')
+  const [searchFilter, setSearchFilter] = useState('')
   const [revision, setRevision] = useState(0)
   const [reconnect, setReconnect] = useState(0)
   const [connection, setConnection] = useState<'connecting' | 'live' | 'offline'>('connecting')
@@ -92,7 +95,20 @@ export function Calendar({ role }: { role: EmployeeRole }) {
     setSelected(first.slice(0, 7) === localDay.slice(0, 7) ? localDay : first)
   }
 
-  const data = result?.key === key ? result.data : undefined
+  const rawData = result?.key === key ? result.data : undefined
+  const unitOptions = rawData
+    ? Array.from(new Set(rawData.leaves.map(item => item.unit).filter((unit): unit is string => !!unit))).sort((a, b) => a.localeCompare(b, 'id'))
+    : []
+  const hasFilter = unitFilter !== '' || searchFilter.trim() !== ''
+  const data = rawData && hasFilter
+    ? {
+      ...rawData,
+      leaves: filterCalendarEntries(
+        rawData.leaves.map(item => ({ ...item, employee_name: item.name, business_unit_name: item.unit })),
+        { unit: unitFilter, search: searchFilter },
+      ),
+    }
+    : rawData
   const { holiday, category, leaves } = eventDays(data, selected)
 
   return <>
@@ -119,6 +135,20 @@ export function Calendar({ role }: { role: EmployeeRole }) {
               {Object.entries(scopes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
+        </div>
+        <div className="calendar-filter-bar" role="search" aria-label="Filter kalender">
+          <label className="sr-only" htmlFor="calendar-unit-filter">Filter bisnis unit</label>
+          <select id="calendar-unit-filter" value={unitFilter} onChange={event => setUnitFilter(event.target.value)}>
+            <option value="">Semua unit</option>
+            {unitOptions.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+          </select>
+          <div className="calendar-search-wrap">
+            <Search size={16} aria-hidden="true" className="calendar-search-icon" />
+            <label className="sr-only" htmlFor="calendar-name-search">Cari nama karyawan</label>
+            <input id="calendar-name-search" type="search" placeholder="Cari nama karyawan"
+              value={searchFilter} onChange={event => setSearchFilter(event.target.value)} />
+          </div>
+          {hasFilter && <Button variant="secondary" onClick={() => { setUnitFilter(''); setSearchFilter('') }}>Reset</Button>}
         </div>
         <div className="calendar-grid">
           {weekdays.map(day => <span className="calendar-weekday" key={day} aria-hidden="true">{day}</span>)}
