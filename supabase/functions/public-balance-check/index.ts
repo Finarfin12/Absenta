@@ -61,17 +61,63 @@ function parseSender(raw: string): { name: string; email: string } {
   return { name: 'Absenta', email: raw.trim() }
 }
 
-async function deliver(email: string, subject: string, message: string) {
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]!))
+}
+
+function renderOtpEmail(title: string, intro: string, code: string, footer: string) {
+  const safeTitle = escapeHtml(title)
+  const safeIntro = escapeHtml(intro)
+  const safeCode = escapeHtml(code)
+  const safeFooter = escapeHtml(footer)
+  const text = `${intro}\n\n${code}\n\n${footer}`
+  const html = `<!doctype html>
+<html lang="id">
+<body style="margin:0;padding:24px 16px;background:#f4f6f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#111827;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:460px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;">
+    <tr>
+      <td style="padding:24px 24px 8px 24px;">
+        <div style="font-size:12px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#2563eb;">Absenta</div>
+        <h1 style="margin:6px 0 0 0;font-size:20px;line-height:1.3;color:#111827;">${safeTitle}</h1>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:8px 24px 16px 24px;font-size:14px;line-height:1.6;color:#374151;">
+        ${safeIntro}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:0 24px 16px 24px;">
+        <div style="background:#f8fafc;border:1.5px dashed #94a3b8;border-radius:10px;padding:18px 16px;text-align:center;">
+          <div style="font-size:11px;color:#64748b;margin-bottom:8px;">Ketuk atau klik kode di bawah untuk menyalin</div>
+          <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#0f172a;user-select:all;-webkit-user-select:all;-moz-user-select:all;">${safeCode}</div>
+        </div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:0 24px 24px 24px;font-size:12px;line-height:1.5;color:#6b7280;">
+        ${safeFooter}
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`
+  return { text, html }
+}
+
+async function deliver(email: string, subject: string, message: string, html?: string) {
   const from = Deno.env.get('ABSENTA_MAIL_FROM')?.trim() || 'Absenta <noreply@arsipkreatif.web.id>'
   if (!from || /@[^@]+\.(?:test|invalid)$/i.test(email)) throw new RequestError('delivery_unavailable', 503)
 
   const brevoKey = Deno.env.get('BREVO_API_KEY')?.trim()
   if (brevoKey) {
     const sender = parseSender(from)
+    const payload: Record<string, unknown> = { sender, to: [{ email }], subject, textContent: message }
+    if (html) payload.htmlContent = html
     const response = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: { 'api-key': brevoKey, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ sender, to: [{ email }], subject, textContent: message }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(8000),
     })
     if (!response.ok) throw new RequestError('delivery_unavailable', 503)
@@ -80,10 +126,12 @@ async function deliver(email: string, subject: string, message: string) {
 
   const resendKey = Deno.env.get('RESEND_API_KEY')?.trim()
   if (!resendKey) throw new RequestError('delivery_unavailable', 503)
+  const payload: Record<string, unknown> = { from, to: [email], subject, text: message }
+  if (html) payload.html = html
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + resendKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from, to: [email], subject, text: message }),
+    body: JSON.stringify(payload),
     signal: AbortSignal.timeout(8000),
   })
   if (!response.ok) throw new RequestError('delivery_unavailable', 503)
@@ -137,7 +185,13 @@ Deno.serve(async (request) => {
       if (error || !data.properties.email_otp) throw new RequestError('delivery_unavailable', 503)
       const code = data.properties.email_otp
       if (allowTestDelivery(request, employeeCode, email)) return reply({ sent: true, testCode: code })
-      await deliver(email, 'Atur ulang kata sandi Absenta', 'Kode pemulihan Absenta Anda: ' + code + '. Abaikan email ini jika Anda tidak meminta kode.')
+      const mail = renderOtpEmail(
+        'Atur ulang kata sandi',
+        'Gunakan kode verifikasi berikut untuk mengatur ulang kata sandi akun Absenta Anda:',
+        code,
+        'Abaikan email ini jika Anda tidak meminta pengaturan ulang kata sandi.',
+      )
+      await deliver(email, 'Atur ulang kata sandi Absenta', mail.text, mail.html)
       return reply({ sent: true })
     }
 
@@ -159,7 +213,13 @@ Deno.serve(async (request) => {
     if (!issued) throw new RequestError('rate_limited', 429)
     if (allowTestDelivery(request, employeeCode, email)) return reply({ challenge: id, testCode: code })
     try {
-      await deliver(email, 'Kode cek saldo Absenta', 'Kode cek saldo Absenta Anda: ' + code + '. Kode berlaku 5 menit.')
+      const mail = renderOtpEmail(
+        'Kode cek saldo cuti',
+        'Masukkan kode verifikasi berikut untuk melihat saldo cuti Anda di Absenta:',
+        code,
+        'Kode ini berlaku selama 5 menit. Jangan bagikan kode ini kepada siapa pun.',
+      )
+      await deliver(email, 'Kode cek saldo Absenta', mail.text, mail.html)
     } catch {
       await admin.from('public_otp_codes').update({ consumed_at: new Date().toISOString() }).eq('id', id)
       throw new RequestError('delivery_unavailable', 503)
