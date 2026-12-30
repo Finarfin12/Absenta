@@ -39,11 +39,11 @@ async function googleAccessToken(account: ServiceAccount, fetcher: typeof fetch)
   const privateKey = await crypto.subtle.importKey(
     'pkcs8',
     Uint8Array.from(atob(pem), char => char.charCodeAt(0)),
-    { name: 'RSASSA-PKCS1_v1_5', hash: 'SHA-256' },
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
     false,
     ['sign'],
   )
-  const signature = await crypto.subtle.sign('RSASSA-PKCS1_v1_5', privateKey, encoder.encode(assertion))
+  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privateKey, encoder.encode(assertion))
   const result = await fetcher(oauthUrl, {
     method: 'POST',
     signal: AbortSignal.timeout(8000),
