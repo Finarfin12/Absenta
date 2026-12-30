@@ -5,6 +5,7 @@
 /.qa/
 /src-tauri/target/
 /src-tauri/gen/android/.gradle/
+/src-tauri/gen/android/.kotlin/
 /src-tauri/gen/android/local.properties
 /src-tauri/gen/android/**/build/
 /supabase/.temp/
