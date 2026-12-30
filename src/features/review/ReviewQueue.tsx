@@ -11,11 +11,13 @@ const labels = { pm: 'PM Unit', am: 'AM', hr: 'HR', gm: 'GM' }
 const decisions = { pending: 'Menunggu', approved: 'Disetujui', rejected: 'Ditolak' }
 type Decision = { approval: ReviewApproval; decision: 'approved' | 'rejected'; override: boolean }
 
-export function ReviewQueue({ role, requestId, cancellations }: { role: EmployeeRole; requestId?: string; cancellations: boolean }) {
+export function ReviewQueue({ role, canManageAdmin, requestId, cancellations }: {
+  role: EmployeeRole; canManageAdmin: boolean; requestId?: string; cancellations: boolean
+}) {
   const base = cancellations ? '#/pembatalan' : '#/persetujuan'
   const { data, error, reload } = useLoad(base + (requestId ?? ''), async signal => {
     const rows = await rpc<ReviewRow[]>('fn_review_workspace', { p_request: requestId ?? null, p_cancellations: cancellations }, signal)
-    if (cancellations && requestId && !rows.length) {
+    if (cancellations && requestId && !rows.length && role === 'hr') {
       // A cancellation notice still opens the request after HR records a decision.
       return rpc<ReviewRow[]>('fn_review_workspace', { p_request: requestId, p_cancellations: false }, signal)
     }
@@ -32,10 +34,11 @@ export function ReviewQueue({ role, requestId, cancellations }: { role: Employee
       <h1>{cancellations ? 'Permintaan pembatalan' : 'Antrean persetujuan'}</h1>
       <Button variant="secondary" onClick={reload}>Muat ulang</Button>
     </div>
-    {role === 'hr' && <a className="button button-secondary review-back" href={cancellations ? '#/persetujuan' : '#/pembatalan'}>
-      {cancellations ? 'Antrean persetujuan' : 'Permintaan pembatalan'}
+    {canManageAdmin && <a className="button button-secondary review-back"
+      href={cancellations ? (role === 'hr' ? '#/persetujuan' : '#/administrasi') : '#/pembatalan'}>
+      {cancellations ? (role === 'hr' ? 'Antrean persetujuan' : 'Administrasi') : 'Permintaan pembatalan'}
     </a>}
-    {role === 'gm' && <GmSummary />}
+    {!cancellations && role === 'gm' && <GmSummary />}
     <Card className="leave-list" aria-label={cancellations ? 'Daftar pembatalan' : 'Daftar antrean persetujuan'}>
       {!data ? <div className="leave-empty"><LoadState error={error} reload={reload} /></div>
         : data.length === 0 ? <p className="leave-empty">Belum ada pengajuan dalam antrean.</p>

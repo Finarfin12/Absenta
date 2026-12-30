@@ -4,6 +4,8 @@ Absenta adalah aplikasi cuti tahunan untuk Windows dan Android. Aplikasi menduku
 
 Fase 3 menambahkan antrean dan keputusan peninjau, master serta pengelolaan saldo HR, delegasi, ambil alih darurat, ringkasan cuti GM, dan laporan HR. Periode laporan memakai tanggal mulai cuti dan menjumlahkan hari kerja yang tersimpan pada pengajuan hasil filter. Unduh Excel, CSV, atau PDF dari pratinjau. Tauri membuka pemilih file native dan browser memakai unduhan bawaan. Data karyawan yang ditambahkan HR perlu ditautkan ke Supabase Auth oleh administrator sebelum karyawan bisa masuk.
 
+Migrasi `0006_absenta_super_admin.sql` memberi Admin Aplikasi Utama yang aktif akses ke data master, pembatalan, pencatatan dan saldo cuti, laporan, serta pengaturan aplikasi. Administrator database tepercaya atau `service_role` menetapkan `employees.is_super_admin`. Peran, jabatan, bisnis unit, dan jalur persetujuan cuti reguler tetap mengikuti data kepegawaian. Aplikasi membaca flag akun yang sedang masuk melalui `fn_my_super_admin()`. Query API karyawan menyebut kolom secara eksplisit. ID karyawan bebas memakai format unik seperti `KON-001` atau `OPS-001`.
+
 ## Jalankan secara lokal
 
 ```powershell
@@ -42,6 +44,7 @@ node scripts/check-ui.mjs
 node scripts/check-ui.mjs .qa/screenshots/fase-2 --phase2
 node scripts/check-ui.mjs .qa/screenshots/fase-3 --phase3
 node scripts/check-ui.mjs .qa/screenshots/fase-4 --phase4
+node scripts/check-ui.mjs .qa/screenshots/super-admin --super-admin
 deno check supabase/functions/send-push-fcm/index.ts supabase/functions/send-push-fcm/index_test.ts
 deno test supabase/functions/send-push-fcm/index_test.ts
 ```
@@ -60,6 +63,7 @@ Uji SQL memakai PGlite dalam memori. Isi `$env:ABSENTA_PG_BIN` dengan path folde
 | `supabase/migrations/0002_absenta_accounts.sql` | Preferensi akun, pencabutan sesi perangkat, dan RPC saldo khusus service role |
 | `supabase/migrations/0003_absenta_leave_calendar.sql` | Ubah pengajuan menunggu, RPC pratinjau dan saldo, kebijakan lampiran privat, serta revisi kalender Realtime |
 | `supabase/migrations/0004_absenta_approvals_hr.sql` | Antrean, delegasi, ambil alih, pencatatan cuti manual, ringkasan eksekutif, dan laporan HR |
+| `supabase/migrations/0006_absenta_super_admin.sql` | Hak Admin Aplikasi Utama, flag privat, dan pengelolaan pembatalan |
 | `supabase/functions/public-balance-check/index.ts` | Cek saldo publik, login ID karyawan, dan pemulihan kata sandi |
 | `supabase/seed.sql` | Satu baris pengaturan perusahaan dengan mode Paralel, OTP saldo publik aktif, dan kuota 12 hari |
 | `_legacy_prototype` | Arsip prototipe awal |

@@ -18,11 +18,11 @@ export type LeavePage = keyof typeof leaveTitles
 const approvalLabels = { am: 'AM', pm: 'PM Unit', hr: 'HR', gm: 'GM' }
 const decisionLabels = { pending: 'Menunggu', approved: 'Disetujui', rejected: 'Ditolak' }
 
-export function LeavePages({ page, employee, role, requestId, editing }: {
-  page: LeavePage; employee: string; role: EmployeeRole; requestId?: string; editing: boolean
+export function LeavePages({ page, employee, role, canManageAdmin, requestId, editing }: {
+  page: LeavePage; employee: string; role: EmployeeRole; canManageAdmin: boolean; requestId?: string; editing: boolean
 }) {
   return <main id="main" className="leave-shell" tabIndex={-1}>
-    <LeaveNav page={page} role={role} />
+    <LeaveNav page={page} role={role} canManageAdmin={canManageAdmin} />
     {page === 'account' && <Calendar role={role} />}
     {page === 'apply' && <LeaveForm employee={employee} />}
     {page === 'requests' && (requestId ? <Detail key={requestId} employee={employee} id={requestId} editing={editing} /> : <Requests employee={employee} />)}

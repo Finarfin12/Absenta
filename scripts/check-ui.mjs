@@ -13,6 +13,7 @@ const output = path.resolve(process.argv[2] ?? '.qa/screenshots')
 const phase2 = process.argv.includes('--phase2')
 const phase4 = process.argv.includes('--phase4')
 const phase3 = process.argv.includes('--phase3')
+const superAdmin = process.argv.includes('--super-admin')
 await mkdir(output, { recursive: true })
 const port = Number(process.env.ABSENTA_UI_PORT ?? 14320)
 const server = await preview({ preview: { host: '127.0.0.1', port, strictPort: true } })
@@ -27,6 +28,7 @@ const people = [
   ['GM', 'gm', false, []],
 ]
 if (phase3) people.push(['PM2', 'pm', false, ['HR', 'GM']])
+if (superAdmin) people.push(['SUPER', 'staff', false, ['PM Unit', 'HR', 'GM']])
 const dimensions = [['desktop', 1440, 900], ['android', 390, 844]]
 const prefs = { inapp: true, windows: true, android: true }
 const balance = { quota: 12, used: 2, pending: 1, available: 9 }
@@ -96,7 +98,8 @@ async function mock(context, platform, leaveService, notificationService) {
     if (pathname.endsWith('/notifications')) return request.method() === 'HEAD'
       ? route.fulfill({ status: 200, headers: { 'Content-Range': '*/0', 'Access-Control-Allow-Origin': '*' } })
       : send([])
-    if ((phase3 || phase4) && leaveService) {
+    if (pathname.endsWith('/fn_my_super_admin')) return send(person[0] === 'SUPER')
+    if ((phase3 || phase4 || superAdmin) && leaveService) {
       const response = leaveService.route({ pathname, url, body, send, person, route, request })
       if (response) return response
     }
@@ -140,7 +143,7 @@ async function mock(context, platform, leaveService, notificationService) {
 let verifiedScreenshots = 0
 async function verifyLayout(page, filename, width, height) {
   await page.evaluate(() => document.fonts.ready)
-  const findings = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+  const findings = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
   assert.deepEqual(findings.violations.map(({ id, nodes }) => ({ id, targets: nodes.map(node => node.target) })), [], filename)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), true, filename + ' overflow')
   const data = await page.screenshot({ path: path.join(output, filename + '.png'), animations: 'disabled' })
@@ -161,6 +164,51 @@ async function login(page, code, password = passwordBefore, openProfile = true) 
   await expect(page.getByRole('heading', { name: 'Identitas' })).toBeVisible()
 }
 
+async function verifySuperAdmin(page, screenshot) {
+  await login(page, 'SUPER')
+  const identity = page.getByRole('region', { name: 'Identitas' })
+  await expect(identity.getByText('Staf', { exact: true })).toBeVisible()
+  await expect(identity.getByText('Operasional', { exact: true })).toBeVisible()
+  await expect(identity.getByText(/HR|Super Admin/i)).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Jalur Penyetuju Saya' }).getByRole('listitem')).toHaveText(['PM Unit', 'HR', 'GM'])
+  await screenshot('profil')
+
+  await page.goto(origin + '#/beranda')
+  const nav = page.getByRole('navigation', { name: 'Navigasi cuti' })
+  await expect(nav.getByRole('link', { name: 'Laporan' })).toBeVisible()
+  await expect(nav.getByRole('link', { name: 'Antrean persetujuan' })).toHaveCount(0)
+  await nav.getByRole('link', { name: 'Administrasi' }).click()
+  await expect(page.getByRole('heading', { name: 'Bisnis Unit / Departemen' })).toBeVisible()
+  await screenshot('administrasi')
+
+  await page.getByRole('button', { name: 'Karyawan', exact: true }).click()
+  await page.getByRole('button', { name: 'Tambah' }).click()
+  const dialog = page.getByRole('dialog')
+  const code = dialog.getByLabel('ID Karyawan')
+  await code.fill('OPS-001')
+  await expect(code).toHaveValue('OPS-001')
+  await expect(code).not.toHaveAttribute('pattern', /ABS-/)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
+  await nav.getByRole('link', { name: 'Laporan' }).click()
+  await expect(page.getByRole('heading', { name: 'Laporan', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Terapkan filter' })).toBeVisible()
+  await screenshot('laporan')
+
+  await page.goto(origin + '#/pengaturan')
+  const appSettings = page.getByRole('region', { name: 'Pengaturan Aplikasi' })
+  await expect(appSettings.getByLabel('Mode persetujuan')).toHaveValue('parallel')
+  await appSettings.getByLabel('Mode persetujuan').selectOption('sequential')
+  await appSettings.getByRole('button', { name: 'Simpan pengaturan' }).click()
+  await expect(page.getByText('Pengaturan aplikasi disimpan.')).toBeVisible()
+  await appSettings.scrollIntoViewIfNeeded()
+  await screenshot('pengaturan-aplikasi')
+
+  await page.goto(origin + '#/persetujuan')
+  await expect(page.getByRole('heading', { name: 'Akses terbatas' })).toBeVisible()
+}
+
 try {
   for (const [device, width, height] of dimensions) {
     for (const theme of ['light', 'dark']) {
@@ -170,13 +218,26 @@ try {
       }
       const context = await browser.newContext(contextOptions)
       const platform = device === 'android' ? 'android' : 'windows'
-      const leaveService = phase3 || phase4 ? mockReviewService() : phase2 ? mockLeaveService() : undefined
+      const leaveService = phase3 || phase4 || superAdmin ? mockReviewService() : phase2 ? mockLeaveService() : undefined
       const notificationService = phase4 ? mockNotifications() : undefined
       await mock(context, platform, leaveService, notificationService)
       const page = await context.newPage()
       const errors = []
       page.on('pageerror', error => errors.push(error.message))
-      const screenshot = (name, target = page) => verifyLayout(target, (phase4 ? 'f4-' : phase3 ? 'f3-' : phase2 ? 'f2-' : 'f1-') + device + '-' + name + '-' + theme, width, height)
+      const screenshot = (name, target = page) => verifyLayout(target, (superAdmin ? 't14-' : phase4 ? 'f4-' : phase3 ? 'f3-' : phase2 ? 'f2-' : 'f1-') + device + '-' + name + '-' + theme, width, height)
+
+      if (superAdmin) {
+        try {
+          await verifySuperAdmin(page, screenshot)
+          assert.deepEqual(errors, [])
+          console.log('PASS ' + device + '/' + theme + ' T-14 staff identity, admin/report/settings access, reviewer denial, axe WCAG AA')
+        } finally {
+          await context.close()
+          assert.equal(leaveService.cleanup(), 0)
+          console.log('CLEANUP Playwright T-14 fixtures = 0')
+        }
+        continue
+      }
 
       if (phase4) {
         try {

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Bell, ChevronLeft, Laptop, LockKeyhole, LogOut, Monitor, SlidersHorizontal, Smartphone } from 'lucide-react'
 import { Badge, Button, Card, InputField, Modal, ThemeToggle } from '../../components/ui'
 import type { Theme } from '../../app/theme'
-import { supabase, type Preferences, type Profile } from '../../lib/account'
+import { canManageAdministration, supabase, type Preferences, type Profile } from '../../lib/account'
 import { emailError } from '../../lib/validation'
 import { PasswordForm } from '../auth/Auth'
 
@@ -253,7 +253,7 @@ export function Settings({ theme, setTheme, profile, device, signOut, notify, on
             </label>)}
             {notificationError && <p className="field-error" role="alert">{notificationError}</p>}
           </Section>
-          {profile.role === 'hr' && <AppSettings notify={notify} />}
+          {canManageAdministration(profile) && <AppSettings notify={notify} />}
           <div><Button variant="secondary" onClick={signOut}><LogOut size={17} aria-hidden="true" />Keluar</Button></div>
         </>}
       </div>

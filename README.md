@@ -4,6 +4,8 @@ Absenta is an annual-leave application for Windows and Android. It supports publ
 
 Phase 3 adds reviewer queues and decisions, HR master data and balance operations, delegation, emergency overrides, the GM leave summary, and the HR report. The report period uses the leave start date and totals the stored working days of matching requests. Download Excel, CSV, or PDF from the preview. Tauri opens the native file picker and the browser uses its downloads workflow. Creating an employee record in HR requires a separate trusted Supabase Auth link before the employee can sign in.
 
+Migration `0006_absenta_super_admin.sql` grants active app administrators access to master data, cancellation management, leave records and balances, reports, and app settings. A trusted database administrator or `service_role` assigns `employees.is_super_admin`. The employee's role, title, business unit, and regular leave approval chain still come from their personnel record. The authenticated app reads the current account's flag via `fn_my_super_admin()`. Employee API queries use explicit columns. Employee codes can use any unique format, such as `KON-001` or `OPS-001`.
+
 ## Run locally
 
 ```powershell
@@ -42,6 +44,7 @@ node scripts/check-ui.mjs
 node scripts/check-ui.mjs .qa/screenshots/fase-2 --phase2
 node scripts/check-ui.mjs .qa/screenshots/fase-3 --phase3
 node scripts/check-ui.mjs .qa/screenshots/fase-4 --phase4
+node scripts/check-ui.mjs .qa/screenshots/super-admin --super-admin
 deno check supabase/functions/send-push-fcm/index.ts supabase/functions/send-push-fcm/index_test.ts
 deno test supabase/functions/send-push-fcm/index_test.ts
 ```
@@ -60,6 +63,7 @@ The SQL test uses in-memory PGlite by default. Set `$env:ABSENTA_PG_BIN` to the 
 | `supabase/migrations/0002_absenta_accounts.sql` | Account preferences, device session revocation, and service-only public balance RPCs |
 | `supabase/migrations/0003_absenta_leave_calendar.sql` | Pending edits, leave preview and balance RPCs, private attachment policies, and the Realtime calendar revision |
 | `supabase/migrations/0004_absenta_approvals_hr.sql` | Reviewer workspace, delegation, emergency overrides, manual leave, executive summary, and HR reporting |
+| `supabase/migrations/0006_absenta_super_admin.sql` | App administrator permissions, private access flag, and cancellation management |
 | `supabase/functions/public-balance-check/index.ts` | Public balance, employee-code sign-in, and password recovery |
 | `supabase/seed.sql` | Single company settings row, with Parallel mode, public balance OTP enabled, and 12-day annual quota |
 | `_legacy_prototype` | Archived original prototype |

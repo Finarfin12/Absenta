@@ -9,7 +9,7 @@ import { Login, Recovery } from '../features/auth/Auth'
 import { Profile } from '../features/profile/Profile'
 import type { LeavePage } from '../features/leave/LeavePages'
 import { Button, Card, Toast } from '../components/ui'
-import { loadProfile, registerDevice, supabase, type Preferences, type Profile as Employee } from '../lib/account'
+import { canManageAdministration, loadProfile, registerDevice, supabase, type Preferences, type Profile as Employee } from '../lib/account'
 
 import { NotificationBell, NotificationCenter } from '../features/notifications/NotificationCenter'
 import { useNativeNotifications } from '../features/notifications/native'
@@ -227,12 +227,14 @@ export function App() {
       <h1>{title}</h1><p role="status">Memuat halaman…</p>
     </main>}>
       <LeavePages key={account.profile.id} page={page} employee={account.profile.id}
-        role={account.profile.role} requestId={requestMatch?.[1]} editing={!!requestMatch?.[2]} />
+        role={account.profile.role} canManageAdmin={canManageAdministration(account.profile)}
+        requestId={requestMatch?.[1]} editing={!!requestMatch?.[2]} />
     </Suspense>}
     {isReviewPage(page) && account && <Suspense fallback={<main id="main" className="leave-shell" tabIndex={-1}>
       <h1>{title}</h1><p role="status">Memuat halaman?</p>
     </main>}>
-      <ReviewPages key={account.profile.id + account.profile.role} page={page} role={account.profile.role} requestId={reviewMatch?.[2]} />
+      <ReviewPages key={account.profile.id + account.profile.role} page={page} role={account.profile.role}
+        canManageAdmin={canManageAdministration(account.profile)} requestId={reviewMatch?.[2]} />
     </Suspense>}
     {(page === 'profile' || page === 'notifications' || isLeavePage(page) || isReviewPage(page)) && !account &&
       <main id="main" className="home-shell" tabIndex={-1}>

@@ -19,9 +19,14 @@ export type Profile = {
   full_name: string
   employee_code: string
   role: EmployeeRole
+  isSuperAdmin: boolean
   notification_preferences: Preferences
   job_titles: { name: string; requires_am_approval: boolean } | null
   business_units: { name: string } | null
+}
+
+export function canManageAdministration(profile: Profile) {
+  return profile.role === 'hr' || profile.isSuperAdmin
 }
 export type Balance = { quota: number; used: number; pending: number; available: number }
 
@@ -50,11 +55,14 @@ export async function publicAction<T>(action: string, values: Record<string, str
 
 export async function loadProfile(authId: string) {
   if (!supabase) throw new Error('Layanan akun belum tersedia.')
-  const { data, error } = await supabase.from('employees')
-    .select('id,full_name,employee_code,role,notification_preferences,job_titles(name,requires_am_approval),business_units!employees_business_unit_id_fkey(name)')
-    .eq('auth_user_id', authId).maybeSingle().overrideTypes<Profile, { merge: false }>()
-  if (error) throw new Error('Profil belum bisa dimuat. Coba lagi.')
-  return data
+  const [profile, admin] = await Promise.all([
+    supabase.from('employees')
+      .select('id,full_name,employee_code,role,notification_preferences,job_titles(name,requires_am_approval),business_units!employees_business_unit_id_fkey(name)')
+      .eq('auth_user_id', authId).maybeSingle().overrideTypes<Omit<Profile, 'isSuperAdmin'>, { merge: false }>(),
+    supabase.rpc('fn_my_super_admin'),
+  ])
+  if (profile.error || admin.error) throw new Error('Profil belum bisa dimuat. Coba lagi.')
+  return profile.data ? { ...profile.data, isSuperAdmin: admin.data === true } : null
 }
 
 export async function registerDevice() {

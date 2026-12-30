@@ -23,8 +23,8 @@ export function HrAdmin() {
   })
   const isMaster = Object.hasOwn(masters, section)
   return <>
-    <div className="leave-heading"><h1>Administrasi HR</h1></div>
-    <nav className="review-admin-nav" aria-label="Menu administrasi HR">
+    <div className="leave-heading"><h1>Administrasi</h1></div>
+    <nav className="review-admin-nav" aria-label="Menu administrasi">
       {Object.entries({ ...masters, manual: 'Catat Manual', balance: 'Sesuaikan Saldo' }).map(([id, label]) =>
         <Button key={id} variant="secondary" aria-pressed={id === section} onClick={() => { setSection(id as Section); setNotice('') }}>{label}</Button>)}
       <a className="button button-secondary" href="#/pembatalan">Permintaan Pembatalan</a>
