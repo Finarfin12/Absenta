@@ -62,7 +62,7 @@ function parseSender(raw: string): { name: string; email: string } {
 }
 
 async function deliver(email: string, subject: string, message: string) {
-  const from = Deno.env.get('ABSENTA_MAIL_FROM')?.trim()
+  const from = Deno.env.get('ABSENTA_MAIL_FROM')?.trim() || 'Absenta <noreply@arsipkreatif.web.id>'
   if (!from || /@[^@]+\.(?:test|invalid)$/i.test(email)) throw new RequestError('delivery_unavailable', 503)
 
   const brevoKey = Deno.env.get('BREVO_API_KEY')?.trim()
