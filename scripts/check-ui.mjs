@@ -4,8 +4,10 @@ import path from 'node:path'
 import { chromium, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { preview } from 'vite'
+import { mockLeaveService, verifyLeaveFlows } from './check-ui-leave.mjs'
 
 const output = path.resolve(process.argv[2] ?? '.qa/screenshots')
+const phase2 = process.argv.includes('--phase2')
 await mkdir(output, { recursive: true })
 const server = await preview({ preview: { host: '127.0.0.1', port: 14320, strictPort: true } })
 const origin = 'http://127.0.0.1:14320/'
@@ -24,7 +26,7 @@ const balance = { quota: 12, used: 2, pending: 1, available: 9 }
 const passwordBefore = 'test-password-before'
 const passwordAfter = 'test-password-after'
 
-async function mock(context, platform) {
+async function mock(context, platform, leaveService) {
   let person = people[0]
   let password = passwordBefore
   let devices = [
@@ -42,10 +44,15 @@ async function mock(context, platform) {
       refresh_token: 'mock-refresh-token', token_type: 'bearer', expires_in: 3600, user: user(),
     }
   }
+  await context.routeWebSocket(/wss:\/\/[^/]+\.supabase\.co\/realtime\/v1\/websocket/, ws => {
+    if (leaveService) leaveService.routeSocket(ws, person[0])
+    else ws.close()
+  })
   await context.route('https://*.supabase.co/**', async route => {
     const request = route.request()
-    const pathname = new URL(request.url()).pathname
-    const body = request.postDataJSON()
+    const url = new URL(request.url())
+    const { pathname } = url
+    const body = request.headers()['content-type']?.includes('application/json') ? request.postDataJSON() : null
     const send = (json, status = 200) => route.fulfill({ status, json, headers: { 'Access-Control-Allow-Origin': '*' } })
     if (pathname === '/functions/v1/public-balance-check') {
       switch (body.action) {
@@ -78,7 +85,8 @@ async function mock(context, platform) {
     if (pathname === '/auth/v1/logout') return send(null)
     if (pathname === '/rest/v1/employees') {
       return send([{
-        id: '10000000-0000-4000-8000-000000000001', full_name: 'TEST-ABS-' + person[0], employee_code: 'TEST-ABS-' + person[0],
+        id: '10000000-0000-4000-8000-00000000000' + (person[0] === 'ADMIN' ? '2' : '1'),
+        full_name: 'TEST-ABS-' + person[0], employee_code: 'TEST-ABS-' + person[0],
         role: person[1], notification_preferences: preferences, job_titles: { name: person[2] ? 'Administrasi' : 'Operasional', requires_am_approval: person[2] },
         business_units: { name: 'TEST-Unit Operasional' },
       }])
@@ -102,6 +110,11 @@ async function mock(context, platform) {
       if (body) settings = { ...settings, ...body, updated_at: '2026-12-30T08:30:00Z' }
       return send(request.method() === 'PATCH' ? [settings] : settings)
     }
+    if (leaveService) {
+      const response = leaveService.route({ pathname, url, body, send, person, route, request })
+      if (response) return response
+    }
+    if (pathname.endsWith('/fn_leave_calendar')) return send({ holidays: [], leaves: [] })
     throw new Error('Unexpected endpoint ' + pathname)
   })
 }
@@ -116,13 +129,14 @@ async function verifyLayout(page, filename, width, height) {
   assert.equal(data.readUInt32BE(20), height)
 }
 
-async function login(page, code, password = passwordBefore) {
+async function login(page, code, password = passwordBefore, openProfile = true) {
   await page.goto(origin + '#/masuk')
   await page.getByLabel('ID karyawan').fill('TEST-ABS-' + code)
   await page.locator('input[name=password]').fill(password)
   await page.getByRole('button', { name: 'Masuk', exact: true }).click()
   const role = people.find(([id]) => id === code)[1]
   await expect(page.getByRole('heading', { name: 'Beranda ' + (role === 'staff' ? 'Staf' : role.toUpperCase()) })).toBeVisible()
+  if (!openProfile) return
   await page.getByRole('link', { name: 'Lihat profil' }).click()
   await expect(page.getByRole('heading', { name: 'Identitas' })).toBeVisible()
 }
@@ -130,15 +144,36 @@ async function login(page, code, password = passwordBefore) {
 try {
   for (const [device, width, height] of dimensions) {
     for (const theme of ['light', 'dark']) {
-      const context = await browser.newContext({
+      const contextOptions = {
         viewport: { width, height }, colorScheme: theme, isMobile: device === 'android', hasTouch: device === 'android',
         userAgent: device === 'android' ? 'Mozilla/5.0 (Linux; Android 15) Chrome/135.0.0.0 Mobile Safari/537.36' : undefined,
-      })
-      await mock(context, device === 'android' ? 'android' : 'windows')
+      }
+      const context = await browser.newContext(contextOptions)
+      const platform = device === 'android' ? 'android' : 'windows'
+      const leaveService = phase2 ? mockLeaveService() : undefined
+      await mock(context, platform, leaveService)
       const page = await context.newPage()
       const errors = []
       page.on('pageerror', error => errors.push(error.message))
-      const screenshot = name => verifyLayout(page, 'f1-' + device + '-' + name + '-' + theme, width, height)
+      const screenshot = (name, target = page) => verifyLayout(target, (phase2 ? 'f2-' : 'f1-') + device + '-' + name + '-' + theme, width, height)
+
+      if (phase2) {
+        const otherContext = await browser.newContext(contextOptions)
+        await mock(otherContext, platform, leaveService)
+        const observer = await otherContext.newPage()
+        observer.on('pageerror', error => errors.push(error.message))
+        try {
+          await verifyLeaveFlows({ page, observer, origin, service: leaveService, screenshot, login, device })
+          assert.deepEqual(errors, [])
+          console.log('PASS ' + device + '/' + theme + ' · T-04, T-05, T-06, T-07 mock HTTP/WebSocket · axe WCAG AA · no horizontal overflow')
+        } finally {
+          await Promise.all([context.close(), otherContext.close()])
+          leaveService.cleanup()
+          assert.equal(leaveService.requests.size + leaveService.uploads.size, 0)
+          console.log('CLEANUP Playwright request and attachment fixtures = 0')
+        }
+        continue
+      }
 
       await page.goto(origin)
       await screenshot('beranda')
@@ -242,7 +277,7 @@ try {
       await context.close()
     }
   }
-  console.log('24 PNG verified in ' + output)
+  console.log((phase2 ? 20 : 24) + ' PNG verified in ' + output)
 } finally {
   await browser.close()
   await new Promise(resolve => server.httpServer.close(resolve))

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildApprovalChain, calculateWorkingDays, type Approver, type EmployeeRole } from './leave'
+import { buildApprovalChain, calculateWorkingDays, calendarDays, leaveDateErrors, type Approver, type EmployeeRole } from './leave'
 
 describe('hari kerja', () => {
   it('melewati akhir pekan dan hari libur, termasuk libur di akhir pekan', () => {
@@ -46,5 +46,41 @@ describe('jalur penyetuju', () => {
   ]
   it.each(cases)('%s', (_label, role, requiresAmApproval, approvers, isFormality) => {
     expect(buildApprovalChain(role, requiresAmApproval)).toEqual({ approvers, isFormality })
+  })
+})
+
+describe('validasi formulir Fase 2', () => {
+  const today = '2026-12-30'
+
+  it('menerima rentang lintas tahun', () => {
+    expect(leaveDateErrors('2026-12-31', '2027-01-04', 'full_day', today)).toEqual({})
+  })
+
+  it('menempatkan tanggal lampau dan tanggal terbalik pada kolom yang sesuai', () => {
+    expect(leaveDateErrors('2026-12-29', '2027-01-04', 'full_day', today)).toHaveProperty('start')
+    expect(leaveDateErrors('2027-01-04', '2026-12-31', 'full_day', today)).toHaveProperty('end')
+  })
+
+  it('menolak hari Sabtu untuk durasi setengah hari', () => {
+    expect(leaveDateErrors('2027-01-02', '2027-01-02', 'half_day_morning', today)).toHaveProperty('start')
+  })
+
+  it('menolak tanggal rusak dan tahun di luar format ISO', () => {
+    expect(leaveDateErrors('2027-02-29', '2027-03-01', 'full_day', today)).toHaveProperty('start')
+    expect(leaveDateErrors('2027-01-04', '10000-01-01', 'full_day', today)).toHaveProperty('end')
+  })
+})
+
+describe('kalender Fase 2', () => {
+  it('mengawali minggu hari Senin dan mempertahankan tanggal lintas tahun', () => {
+    const dates = calendarDays('2027-01-01')
+    expect(dates).toHaveLength(42)
+    expect(dates[0]).toBe('2026-12-28')
+    expect(dates[4]).toBe('2027-01-01')
+    expect(dates[41]).toBe('2027-02-07')
+  })
+
+  it('memulai grid tepat pada tanggal satu jika jatuh pada Senin', () => {
+    expect(calendarDays('2027-02-01')[0]).toBe('2027-02-01')
   })
 })

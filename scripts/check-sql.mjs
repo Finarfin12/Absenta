@@ -68,7 +68,7 @@ async function startDatabase() {
     execFileSync(tool('initdb'), ['-D', data, '-U', 'absenta_test', '--auth=scram-sha-256',
       '--pwfile=' + passwordFile, '--encoding=UTF8', '--locale=C'], { timeout: 90000 })
     rmSync(passwordFile)
-    ctl(['start','-l',path.join(cluster,'server.log'),'-o','-h 127.0.0.1 -p ' + port])
+    ctl(['start','-l',path.join(cluster,'server.log'),'-o','-h 127.0.0.1 -p ' + port + ' -c wal_level=logical'])
     started = true
     const primary = await connect()
     return { primary, exec: sql => primary.query(sql), connect, stop }
@@ -97,14 +97,31 @@ try {
     grant execute on function auth.uid() to anon,authenticated,service_role;
     alter default privileges grant all on tables to anon,authenticated,service_role;
     alter default privileges grant execute on functions to anon,authenticated,service_role;
+    create schema storage;
+    create table storage.buckets (
+      id text primary key, name text not null, public boolean not null, file_size_limit bigint, allowed_mime_types text[]
+    );
+    create table storage.objects (
+      bucket_id text not null references storage.buckets(id), name text not null, primary key (bucket_id,name)
+    );
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to anon,authenticated,service_role;
   `)
+  console.log('ENGINE ' + await scalar(conn, 'select version() as value'))
   await exec(readSql('../supabase/migrations/0001_absenta_core.sql'))
   await exec(readSql('../supabase/migrations/0002_absenta_accounts.sql'))
+  if (pgBin) await exec('create publication supabase_realtime for table public.leave_requests')
+  await exec(readSql('../supabase/migrations/0003_absenta_leave_calendar.sql'))
   await exec(readSql('../supabase/seed.sql'))
   await exec(readSql('../supabase/seed.sql'))
-  assert.equal(await scalar(conn, "select count(*)::int as value from pg_tables where schemaname='public' and rowsecurity"), 13)
+  assert.equal(await scalar(conn, "select count(*)::int as value from pg_tables where schemaname='public' and rowsecurity"), 14)
   assert.equal(await scalar(conn, "select approval_mode || '/' || require_otp_public_balance::text || '/' || default_annual_quota as value from public.app_settings"), 'parallel/true/12.0')
-  pass('Migration, 13 RLS tables, seed idempotence')
+  pass('Three migrations, 14 RLS tables, seed idempotence')
+  if (pgBin) {
+    const publication = await conn.query("select tablename from pg_publication_tables where pubname='supabase_realtime' order by 1")
+    assert.deepEqual(publication.rows, [{ tablename: 'leave_calendar_revision' }])
+    pass('T-07 native publication exposes only calendar revision')
+  }
 
   // Relative date fixtures stay on a Monday, comfortably after the local business date.
   const date = await scalar(conn, "select (date_trunc('week', (now() at time zone 'Asia/Jakarta') + interval '28 days')::date)::text as value")
@@ -210,6 +227,124 @@ try {
   }
   pass('HR and GM formalities approve, deduct and notify')
 
+  const calendar = (user, scope = 'all') => asAuth(conn, user, c => scalar(c,
+    'select public.fn_leave_calendar($1::date-3,$1::date+5,$2) as value', [date, scope]))
+  const preview = (user, from, to, duration = 'full_day', id = null) => asAuth(conn, user, c => scalar(c,
+    'select public.fn_preview_leave($1,$2,$3,$4) as value', [from, to, duration, id]))
+  const revision = () => scalar(conn, 'select revision::int as value from public.leave_calendar_revision')
+  const revisionBefore = await revision()
+  if (pgBin) await conn.query("select pg_create_logical_replication_slot('absenta_phase2_test','pgoutput')")
+  const upload = people.staff.id + '/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.pdf'
+  const insertUpload = (person, path) => asAuth(conn, person, c => c.query(
+    "insert into storage.objects(bucket_id,name) values ('leave-attachments',$1)", [path]))
+  const otherUnit = '30000000-0000-4000-8000-000000000002'
+  await conn.query('insert into public.business_units(id,name) values ($1,$2)', [otherUnit, 'TEST-Other-Unit'])
+  await conn.query('update public.employees set business_unit_id=$1 where id=$2', [otherUnit, people.gm.id])
+  const tally = user => asAuth(conn, user, c => scalar(c, 'select public.fn_leave_balance($1) as value', [year]))
+  const bucket = await conn.query("select public,file_size_limit::int,allowed_mime_types from storage.buckets where id='leave-attachments'")
+  assert.deepEqual(bucket.rows, [{ public: false, file_size_limit: 5242880, allowed_mime_types: ['application/pdf','image/jpeg','image/png'] }])
+  await assert.rejects(() => insertUpload(people.admin, upload), { code: '42501' })
+  await assert.rejects(() => insertUpload(people.staff, upload.replace('.pdf', '.html')), { code: '42501' })
+  await insertUpload(people.staff, upload)
+  const submitRange = (from, to, duration, reason, path = null) => asAuth(conn, people.staff, c => scalar(c,
+    'select public.fn_submit_leave($1,$2,$3,$4,$5) as value', [from,to,duration,reason,path]))
+  const dates = await conn.query("select ($1::date-3)::text as friday, ($1::date+2)::text as wednesday, ($1::date+1)::text as holiday", [date])
+  const { friday, wednesday, holiday } = dates.rows[0]
+  await assert.rejects(() => submitRange(date,date,'full_day','TEST Missing object', upload.replace('aaaa','bbbb')), { code: '22023' })
+  await assert.rejects(() => submitRange(wednesday,friday,'full_day','Invalid range'), { code: '22023' })
+  await assert.rejects(() => submitRange(holiday,holiday,'half_day_morning','Holiday'), { code: '22023' })
+  await assert.rejects(() => submitRange(date,date,'full_day',' '), { code: '22023' })
+  await assert.rejects(() => submitRange('2000-01-01','2000-01-01','full_day','Past date'), { code: '22023' })
+  const three = await submitRange(friday,wednesday,'full_day','TEST confidential reason',upload)
+  assert.deepEqual(await tally(people.staff), { quota:12,used:0,pending:3,available:9 })
+  assert.equal(await scalar(conn,'select working_days::float as value from public.leave_requests where id=$1',[three]),3)
+  const previewOther = await preview(people.admin,date,date)
+  assert.ok(previewOther.conflicts.includes('TEST-ABS-STAFF'))
+  assert.ok(!previewOther.conflicts.includes('TEST-ABS-GM'))
+  assert.equal((await preview(people.staff,date,date,'half_day_morning')).years[0].days,0.5)
+  assert.ok((await revision()) > revisionBefore)
+  const otherCalendar = await calendar(people.admin,'unit')
+  assert.equal(otherCalendar.holidays[0].date,holiday)
+  assert.ok(otherCalendar.leaves.some(row => row.name === 'TEST-ABS-STAFF' && row.status === 'pending'))
+  assert.ok(!otherCalendar.leaves.some(row => row.name === 'TEST-ABS-GM'))
+  assert.ok((await calendar(people.admin)).leaves.some(row => row.name === 'TEST-ABS-GM'))
+  assert.deepEqual((await calendar(people.admin,'mine')).leaves, [])
+  assert.deepEqual(Object.keys(otherCalendar.leaves[0]).sort(), ['duration','end','mine','name','start','status','unit'])
+  assert.equal(await asAuth(conn, people.admin, c => scalar(c,'select count(*)::int as value from storage.objects')),0)
+  assert.equal(await asAuth(conn, people.pm, c => scalar(c,'select count(*)::int as value from storage.objects')),1)
+  await asAuth(conn, people.staff, c => c.query('delete from storage.objects where name=$1',[upload]))
+  assert.equal(await scalar(conn,'select count(*)::int as value from storage.objects'),1)
+  await conn.query('set role anon')
+  try {
+    await assert.rejects(() => conn.query("select public.fn_leave_calendar('2026-01-01','2026-01-31','all')"), { code:'42501' })
+    await assert.rejects(() => conn.query('select * from public.leave_calendar_revision'), { code:'42501' })
+    assert.equal(await scalar(conn,'select count(*)::int as value from storage.objects'),0)
+  } finally { await conn.query('reset role') }
+  pass('T-04/T-07: three working days, half-day, private attachment, conflict and scope, safe calendar columns')
+
+  const revisionEdit = await revision()
+  const stepBeforeEdit = await approval(three,'pm')
+  assert.equal(await decide(conn,people.pm,stepBeforeEdit),'pending')
+  const update = (person,id,first,last,duration,reason,path = upload) => asAuth(conn, person, c => scalar(c,
+    'select public.fn_update_leave($1,$2,$3,$4,$5,$6) as value', [id,first,last,duration,reason,path]))
+  const cancel = (person,id,reason = null) => asAuth(conn, person, c => scalar(c,
+    'select public.fn_request_leave_cancellation($1,$2) as value', [id,reason]))
+  await assert.rejects(() => update(people.admin,three,date,date,'full_day','Not mine'), { code:'42501' })
+  await assert.rejects(() => update(people.staff,three,date,wednesday,'half_day_afternoon','Wrong duration'), { code:'22023' })
+  await assert.rejects(() => update(people.staff,three,date,date,'full_day','  '), { code:'22023' })
+  assert.deepEqual((await preview(people.staff,date,date,'half_day_afternoon',three)).years,[{ year,days:0.5,available:12 }])
+  assert.equal(await update(people.staff,three,date,date,'half_day_afternoon','TEST changed draft',null),three)
+  assert.notEqual(await approval(three,'pm'),stepBeforeEdit)
+  await assert.rejects(() => decide(conn,people.pm,stepBeforeEdit), { code:'P0002' })
+  await assert.rejects(() => asAuth(conn,people.staff,c => c.query(
+    "select public.fn_update_leave($1,$2,$2,'full_day','Stale edit',null,'2000-01-01T00:00:00Z')", [three,date])),
+  { code:'22023' })
+  assert.equal(await scalar(conn,"select count(*)::int as value from public.leave_approvals where leave_request_id=$1 and status='pending'",[three]),3)
+  assert.deepEqual(await tally(people.staff),{ quota:12,used:0,pending:0.5,available:11.5 })
+  assert.ok((await revision()) > revisionEdit)
+  assert.equal(await cancel(people.staff,three),'cancelled')
+  await assert.rejects(() => update(people.staff,three,date,date,'full_day','Closed'), { code:'22023' })
+  assert.ok(!(await calendar(people.admin)).leaves.some(row => row.name === 'TEST-ABS-STAFF'))
+  assert.deepEqual(await tally(people.staff),{ quota:12,used:0,pending:0,available:12 })
+  await asAuth(conn, people.staff, c => c.query('delete from storage.objects where name=$1',[upload]))
+  assert.equal(await scalar(conn,'select count(*)::int as value from storage.objects'),0)
+  pass('T-05: owner-only update, approval reset, stale decision rejected, cancellation releases pending')
+  if (pgBin) {
+    const stream = await conn.query(`select data from pg_logical_slot_get_binary_changes(
+      'absenta_phase2_test',null,null,'proto_version','1','publication_names','supabase_realtime')`)
+    const frames = stream.rows.map(row => row.data)
+    const relations = frames.filter(frame => frame[0] === 82)
+    assert.ok(relations.length > 0)
+    assert.ok(relations.every(frame => frame.includes(Buffer.from('leave_calendar_revision'))))
+    assert.ok(frames.filter(frame => frame[0] === 85).length >= 3)
+    for (const value of ['reason','attachment_path','TEST confidential reason',upload]) {
+      assert.ok(frames.every(frame => !frame.includes(Buffer.from(value))))
+    }
+    await conn.query("select pg_drop_replication_slot('absenta_phase2_test')")
+    pass('T-07 native pgoutput: submit, edit and cancel emit revision increments without private columns')
+  }
+
+  for (const [delta, description] of [[1,'TEST add quota'],[-0.5,'TEST correct quota']]) {
+    await asAuth(conn,people.hr,c => c.query("select public.fn_record_balance($1,$2,'hr_adjustment',$3,$4)",
+      [people.staff.id,year,delta,description]))
+  }
+  assert.deepEqual(await tally(people.staff),{ quota:12,used:0,pending:0,available:12.5 })
+  assert.equal(await scalar(conn,"select count(*)::int as value from public.leave_balance_ledger where entry_type='hr_adjustment' and description like 'TEST %'"),2)
+  const boundary = await conn.query(`select
+    (select max(d)::date::text from generate_series(make_date($1::int+1,12,25),make_date($1::int+1,12,31),interval '1 day') d where extract(isodow from d)<=5) as december,
+    (select min(d)::date::text from generate_series(make_date($1::int+2,1,1),make_date($1::int+2,1,7),interval '1 day') d where extract(isodow from d)<=5) as january`,[year])
+  const { december, january } = boundary.rows[0]
+  await assert.rejects(() => submitRange(december,january,'full_day','TEST Cross-year shortage'),{ code:'23514' })
+  for (const fundedYear of [year+1,year+2]) {
+    await asAuth(conn,people.hr,c => c.query("select public.fn_record_balance($1,$2,'annual_quota',1,'TEST cross-year quota')",[people.staff.id,fundedYear]))
+  }
+  const cross = await submitRange(december,january,'full_day','TEST Cross-year')
+  assert.deepEqual(await scalar(conn,'select working_days_by_year as value from public.leave_requests where id=$1',[cross]),
+    { [year+1]:1,[year+2]:1 })
+  await assert.rejects(() => update(people.staff,cross,date,december,'full_day','TEST insufficient',null),{ code:'23514' })
+  await cancel(people.staff,cross)
+  pass('T-06: INV-2 reservation, HR adjustments +1 and -0.5, cross-year balance and shortage')
+
   await asAuth(conn,people.hr,c => c.query("update public.app_settings set approval_mode='sequential'"))
   const sequential = await submit(people.admin,'full_day')
   const amSequential = await approval(sequential,'am')
@@ -283,12 +418,13 @@ try {
       await exec(`begin;
         alter table public.leave_balance_ledger disable trigger ledger_append_only;
         alter table public.audit_logs disable trigger audit_append_only;
-        truncate ${tables.map(table => 'public.' + table).join(',')},auth.sessions,auth.users,public.app_settings;
+        truncate ${tables.map(table => 'public.' + table).join(',')},auth.sessions,auth.users,public.app_settings,storage.objects;
+        update public.leave_calendar_revision set revision = 0;
         alter table public.leave_balance_ledger enable trigger ledger_append_only;
         alter table public.audit_logs enable trigger audit_append_only;
         insert into public.app_settings(id) values (1);
         commit;`)
-      for (const table of [...tables.map(table=>'public.'+table),'auth.users','auth.sessions']) {
+      for (const table of [...tables.map(table=>'public.'+table),'auth.users','auth.sessions','storage.objects']) {
         const count = await scalar(conn,'select count(*)::int as value from '+table)
         assert.equal(count,0,table)
         console.log('CLEANUP ' + table + ' = ' + count)

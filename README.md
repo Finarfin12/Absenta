@@ -1,6 +1,6 @@
 # Absenta
 
-Absenta is an annual-leave application for Windows and Android. Phase 1 adds public balance lookup, employee sign-in and password recovery, profiles, and account settings to the Terpusat interface.
+Absenta is an annual-leave application for Windows and Android. It supports public balance lookup, employee sign-in, profiles, and account settings. Signed-in employees can request full or half-day leave, edit or cancel eligible requests, view the balance ledger, and follow their team's leave and holidays on the calendar.
 
 ## Run locally
 
@@ -29,9 +29,10 @@ npm run test:sql
 cargo check --locked --manifest-path src-tauri/Cargo.toml
 npx playwright install chromium
 node scripts/check-ui.mjs
+node scripts/check-ui.mjs .qa/screenshots/fase-2 --phase2
 ```
 
-The SQL test uses in-memory PGlite by default. To test concurrent approvals on native PostgreSQL, set `$env:ABSENTA_PG_BIN` to a local PostgreSQL `bin` directory before running `npm run test:sql`. The runner starts a temporary loopback-only cluster, checks the cleanup counts, and stops the cluster. The Playwright script serves the production build, mocks Supabase HTTP responses, checks WCAG AA with axe, and saves screenshots under `.qa/screenshots` by default. Pass another directory as the first argument to change the destination. These checks send zero emails.
+The SQL test uses in-memory PGlite by default. Set `$env:ABSENTA_PG_BIN` to the PostgreSQL 18 `bin` directory to also verify concurrent approvals and the calendar publication with native PostgreSQL. The runner starts a temporary loopback-only cluster, checks the cleanup counts, and stops the cluster. Playwright serves the production build, mocks Supabase HTTP and WebSocket traffic, checks WCAG AA with axe, and saves screenshots under `.qa/screenshots` by default. Pass another directory as the first argument to change the destination. These checks send zero emails.
 
 ## Project files
 
@@ -43,6 +44,7 @@ The SQL test uses in-memory PGlite by default. To test concurrent approvals on n
 | `src-tauri` | Rust entry points, Windows window configuration, and app icons |
 | `supabase/migrations/0001_absenta_core.sql` | 13 tables, calendar projection, scoped RLS, and transactional leave RPCs |
 | `supabase/migrations/0002_absenta_accounts.sql` | Account preferences, device session revocation, and service-only public balance RPCs |
+| `supabase/migrations/0003_absenta_leave_calendar.sql` | Pending edits, leave preview and balance RPCs, private attachment policies, and the Realtime calendar revision |
 | `supabase/functions/public-balance-check/index.ts` | Public balance, employee-code sign-in, and password recovery |
 | `supabase/seed.sql` | Single company settings row, with Parallel mode, public balance OTP enabled, and 12-day annual quota |
 | `_legacy_prototype` | Archived original prototype |
@@ -51,6 +53,8 @@ The SQL test uses in-memory PGlite by default. To test concurrent approvals on n
 
 Initialize the singleton settings row before accepting leave requests. The company may configure a default AM and designate HR and GM approvers. If HR or GM is unconfigured, routing requires exactly one eligible active employee for that role. An ambiguous or missing approver blocks submission. Every approval chain records the assigned employee at submission time and keeps the mode selected at that time. For leave spanning a year boundary, the service reserves and posts the working days against each calendar year. See the test report for hosted verification status.
 
+Phase 2 requires migration `0003_absenta_leave_calendar.sql` on a Supabase database with Storage. The migration configures the private `leave-attachments` bucket for PDF, JPEG, and PNG up to 5 MiB. The calendar listens for revision updates in `supabase_realtime` and then fetches the filtered dates and names through `fn_leave_calendar`. When changing the Supabase project for a Tauri build, update its HTTPS and WebSocket origins in `src-tauri/tauri.conf.json`.
+
 [Design system](docs/Design-System.md) · [Indonesian README](README.id.md)
 
-[Phase 1 test report](docs/Hasil-Uji-Fase-1.md)
+[Phase 1 test report](docs/Hasil-Uji-Fase-1.md) · [Phase 2 test report](docs/Hasil-Uji-Fase-2.md)

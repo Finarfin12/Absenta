@@ -22,7 +22,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' https://ergirrjijqalrgpdudct.supabase.co; style-src 'self'; img-src 'self' data:; font-src 'self'"
+      "csp": "default-src 'self'; connect-src 'self' https://ergirrjijqalrgpdudct.supabase.co wss://ergirrjijqalrgpdudct.supabase.co; style-src 'self'; img-src 'self' data:; font-src 'self'"
     }
   },
   "bundle": {

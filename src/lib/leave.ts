@@ -45,3 +45,25 @@ export function buildApprovalChain(role: EmployeeRole, requiresAmApproval = fals
   const approvers = chains[role]
   return { approvers, isFormality: approvers.length === 0 }
 }
+
+export function calendarDays(monthStart: string) {
+  const first = parseDate(monthStart)
+  const offset = (first.getUTCDay() + 6) % 7
+  return Array.from({ length: 42 }, (_, index) =>
+    new Date(+first + (index - offset) * dayInMilliseconds).toISOString().slice(0, 10))
+}
+
+export function leaveDateErrors(start: string, end: string, duration: Duration, currentDay: string) {
+  if (!start) return { start: 'Pilih tanggal mulai.' }
+  let startDate: Date
+  try { startDate = parseDate(start) } catch { return { start: 'Tanggal mulai tidak valid.' } }
+  if (start < currentDay) return { start: 'Tanggal mulai sudah lewat.' }
+  if (!end) return { end: 'Pilih tanggal selesai.' }
+  try { parseDate(end) } catch { return { end: 'Tanggal selesai tidak valid.' } }
+  if (end < start) return { end: 'Tanggal selesai harus sama dengan atau setelah tanggal mulai.' }
+  if (duration !== 'full_day' || start === end) {
+    const weekday = startDate.getUTCDay()
+    if (weekday === 6 || weekday === 0) return { start: 'Pilih tanggal hari kerja.' }
+  }
+  return {}
+}

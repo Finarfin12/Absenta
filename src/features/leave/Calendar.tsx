@@ -1,0 +1,158 @@
+import { useEffect, useId, useState } from 'react'
+import { CalendarDays, ChevronLeft, ChevronRight, Plus, Radio } from 'lucide-react'
+import { Badge, Button, Card } from '../../components/ui'
+import { roleLabel, supabase } from '../../lib/account'
+import { calendarDays, type EmployeeRole } from '../../lib/leave'
+import { fetchCalendar, type CalendarData, type CalendarLeave, type Scope } from '../../lib/leave-api'
+import { dateValue, toDate, today } from './shared'
+
+const monthFormat = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const longDay = new Intl.DateTimeFormat('id-ID', { weekday: 'long', dateStyle: undefined, day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+const weekdays = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']
+const scopes: Record<Scope, string> = { all: 'Semua', unit: 'Unit saya', mine: 'Cuti saya' }
+
+function eventDays(data: CalendarData | undefined, date: string) {
+  const holiday = data?.holidays.find(item => item.date === date)
+  const day = toDate(date).getUTCDay()
+  const leaves = holiday || day === 0 || day === 6 ? [] : data?.leaves.filter(item => date >= item.start && date <= item.end) ?? []
+  return { holiday, leaves }
+}
+
+function leaveText(leave: CalendarLeave) {
+  return (leave.status === 'pending' ? 'Menunggu' : 'Disetujui') + (leave.duration !== 'full_day' ? ' · ½ hari' : '')
+}
+
+export function Calendar({ role }: { role: EmployeeRole }) {
+  const localDay = today()
+  const channelId = useId()
+  const [selected, setSelected] = useState(localDay)
+  const [month, setMonth] = useState(localDay.slice(0, 7) + '-01')
+  const [scope, setScope] = useState<Scope>('all')
+  const [revision, setRevision] = useState(0)
+  const [reconnect, setReconnect] = useState(0)
+  const [connection, setConnection] = useState<'connecting' | 'live' | 'offline'>('connecting')
+  const [result, setResult] = useState<{ key: string; data: CalendarData }>()
+  const [loadError, setLoadError] = useState(false)
+  const days = calendarDays(month)
+  const start = days[0]
+  const end = days[41]
+  const key = month + scope
+
+  useEffect(() => {
+    const client = supabase!
+    let disposed = false
+    let refreshTimer: number | undefined
+    const refresh = () => {
+      window.clearTimeout(refreshTimer)
+      refreshTimer = window.setTimeout(() => setRevision(value => value + 1), 120)
+    }
+    const offline = () => setConnection('offline')
+    const online = () => { setReconnect(value => value + 1) }
+    const channel = client.channel('absenta-calendar-' + channelId + '-' + reconnect, {
+      config: { postgres_changes_options: { wait: true } },
+    })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'leave_calendar_revision' }, refresh)
+      .subscribe(state => {
+        if (disposed) return
+        if (state === 'SUBSCRIBED' && navigator.onLine) {
+          setConnection('live')
+          refresh()
+        } else if (state === 'CHANNEL_ERROR' || state === 'TIMED_OUT' || state === 'CLOSED') offline()
+      })
+    if (!navigator.onLine) offline()
+    window.addEventListener('offline', offline)
+    window.addEventListener('online', online)
+    return () => {
+      disposed = true
+      window.clearTimeout(refreshTimer)
+      window.removeEventListener('offline', offline)
+      window.removeEventListener('online', online)
+      void client.removeChannel(channel)
+    }
+  }, [channelId, reconnect])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchCalendar(start, end, scope, controller.signal).then(data => {
+      if (controller.signal.aborted) return
+      setResult({ key, data })
+      setLoadError(false)
+    }).catch(() => { if (!controller.signal.aborted) setLoadError(true) })
+    return () => controller.abort()
+  }, [start, end, scope, key, revision, reconnect])
+
+  function moveMonth(offset: number) {
+    const next = toDate(month)
+    next.setUTCMonth(next.getUTCMonth() + offset)
+    const first = dateValue(next)
+    setMonth(first)
+    setSelected(first.slice(0, 7) === localDay.slice(0, 7) ? localDay : first)
+  }
+
+  const data = result?.key === key ? result.data : undefined
+  const { holiday, leaves } = eventDays(data, selected)
+
+  return <>
+    <div className="leave-heading">
+      <div><h1>Beranda {roleLabel[role]}</h1><p>Kalender cuti dan libur</p></div>
+      <a className="button button-primary" href="#/ajukan-cuti"><Plus size={18} aria-hidden="true" />Ajukan cuti</a>
+    </div>
+    {(connection === 'offline' || loadError) && <div className="leave-banner" role="alert">
+      <p>{connection === 'offline' ? 'Koneksi realtime terputus. Jadwal mungkin belum terbaru.' : 'Kalender belum bisa dimuat.'}</p>
+      <Button variant="secondary" onClick={() => setReconnect(value => value + 1)}>Muat ulang</Button>
+    </div>}
+    <div className="calendar-layout">
+      <Card className="calendar-card" aria-labelledby="month-title">
+        <div className="calendar-toolbar">
+          <div className="calendar-month">
+            <Button variant="icon" aria-label="Bulan sebelumnya" onClick={() => moveMonth(-1)}><ChevronLeft size={20} /></Button>
+            <h2 id="month-title">{monthFormat.format(toDate(month))}</h2>
+            <Button variant="icon" aria-label="Bulan berikutnya" onClick={() => moveMonth(1)}><ChevronRight size={20} /></Button>
+          </div>
+          <div className="calendar-tools">
+            {connection === 'live' && !loadError && <Badge tone="success"><Radio size={15} aria-hidden="true" />Langsung</Badge>}
+            <label className="sr-only" htmlFor="calendar-scope">Cakupan kalender</label>
+            <select id="calendar-scope" value={scope} onChange={event => setScope(event.target.value as Scope)}>
+              {Object.entries(scopes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="calendar-grid">
+          {weekdays.map(day => <span className="calendar-weekday" key={day} aria-hidden="true">{day}</span>)}
+          {days.map(date => {
+            const { holiday: dayHoliday, leaves: entries } = eventDays(data, date)
+            const count = entries.length + Number(!!dayHoliday)
+            return <button type="button" key={date} className="calendar-day" data-outside={date.slice(0, 7) !== month.slice(0, 7)}
+              aria-current={date === localDay ? 'date' : undefined} aria-pressed={date === selected}
+              aria-label={longDay.format(toDate(date)) + (count ? ', ' + count + ' agenda' : '')}
+              onClick={() => {
+                setSelected(date)
+                if (date.slice(0, 7) !== month.slice(0, 7)) setMonth(date.slice(0, 7) + '-01')
+              }}>
+              <span className="calendar-date">{Number(date.slice(8))}</span>
+              {dayHoliday && <span className="calendar-event holiday-event">{dayHoliday.name}</span>}
+              {entries.slice(0, 2).map((entry, index) => <span key={index} className={'calendar-event ' + entry.status}>
+                {entry.name}{entry.duration === 'full_day' ? '' : ' · ½ hari'}
+              </span>)}
+              {entries.length > 2 && <span className="calendar-more">+{entries.length - 2} lainnya</span>}
+              {count > 0 && <span aria-hidden="true" className="calendar-dot" />}
+            </button>
+          })}
+        </div>
+      </Card>
+      <Card className="calendar-agenda" aria-labelledby="agenda-title">
+        <div className="calendar-agenda-heading"><CalendarDays size={19} aria-hidden="true" /><h2 id="agenda-title">Agenda</h2></div>
+        <p className="agenda-date">{longDay.format(toDate(selected))}</p>
+        <div aria-live="polite" className="agenda-list">
+          {holiday && <div className="agenda-item"><strong>{holiday.name}</strong><p>{holiday.joint ? 'Cuti bersama' : 'Libur nasional'}</p></div>}
+          {leaves.map((entry, index) => <div key={index} className="agenda-item">
+            <strong>{entry.name}</strong>{entry.unit && <p>{entry.unit}</p>}
+            <Badge tone={entry.status === 'pending' ? 'warning' : 'success'}>{leaveText(entry)}</Badge>
+          </div>)}
+          {!data ? <p>{loadError ? 'Agenda belum tersedia.' : 'Memuat agenda…'}</p>
+            : !leaves.length && !holiday && <p>Belum ada agenda pada tanggal ini.</p>}
+        </div>
+      </Card>
+    </div>
+  </>
+}

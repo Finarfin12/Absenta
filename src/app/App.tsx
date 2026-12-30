@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { LogIn, Settings as SettingsIcon, UserRound } from 'lucide-react'
 import { BrandMark } from './Brand'
 import { useTheme } from './theme'
@@ -6,24 +6,39 @@ import { Home } from '../features/public-home/Home'
 import { Settings } from '../features/settings/Settings'
 import { Login, Recovery } from '../features/auth/Auth'
 import { Profile } from '../features/profile/Profile'
+import type { LeavePage } from '../features/leave/LeavePages'
 import { Button, Card, Toast } from '../components/ui'
-import { loadProfile, registerDevice, roleLabel, supabase, type Profile as Employee } from '../lib/account'
+import { loadProfile, registerDevice, supabase, type Profile as Employee } from '../lib/account'
 
-const titles = { home: '', account: 'Beranda akun', settings: 'Pengaturan', login: 'Masuk', recover: 'Lupa kata sandi', profile: 'Profil' }
-function readPage(): keyof typeof titles {
-  switch (window.location.hash) {
+const LeavePages = lazy(() => import('../features/leave/LeavePages').then(module => ({ default: module.LeavePages })))
+const leaveTitles = { account: 'Beranda', apply: 'Ajukan cuti', requests: 'Cuti saya', balance: 'Riwayat saldo' }
+const titles = { home: '', ...leaveTitles, settings: 'Pengaturan', login: 'Masuk', recover: 'Lupa kata sandi', profile: 'Profil' }
+const requestRoute = /^#\/cuti-saya\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(\/ubah)?$/i
+function isLeavePage(page: keyof typeof titles): page is LeavePage {
+  return Object.hasOwn(leaveTitles, page)
+}
+
+function readPage(location: string): keyof typeof titles {
+  if (requestRoute.test(location)) return 'requests'
+  switch (location) {
     case '#/pengaturan': return 'settings'
     case '#/masuk': return 'login'
     case '#/lupa-kata-sandi': return 'recover'
     case '#/profil': return 'profile'
     case '#/beranda': return 'account'
+    case '#/ajukan-cuti': return 'apply'
+    case '#/cuti-saya': return 'requests'
+    case '#/riwayat-saldo': return 'balance'
     default: return 'home'
   }
 }
 
 export function App() {
   const { theme, setTheme } = useTheme()
-  const [page, setPage] = useState(readPage)
+  const [location, setLocation] = useState(window.location.hash)
+  const page = readPage(location)
+  const requestMatch = requestRoute.exec(location)
+  const title = requestMatch ? requestMatch[2] ? 'Ubah pengajuan' : 'Detail Pengajuan' : titles[page]
   const [account, setAccount] = useState<{ profile: Employee; device: string } | null>(null)
   const [checking, setChecking] = useState(!!supabase)
   const [accountError, setAccountError] = useState('')
@@ -33,7 +48,7 @@ export function App() {
 
   useEffect(() => {
     const navigate = () => {
-      setPage(readPage())
+      setLocation(window.location.hash)
       setToast('')
       window.scrollTo(0, 0)
     }
@@ -42,9 +57,9 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    document.title = titles[page] ? titles[page] + ' | Absenta' : 'Absenta'
+    document.title = title ? title + ' | Absenta' : 'Absenta'
     document.getElementById('main')?.focus({ preventScroll: true })
-  }, [page])
+  }, [location, title])
 
   useEffect(() => {
     const client = supabase
@@ -166,22 +181,18 @@ export function App() {
     {page === 'settings' && <Settings key={account?.profile.id ?? 'guest'} theme={theme} setTheme={setTheme}
       profile={account?.profile ?? null} device={account?.device ?? null} signOut={signOut} notify={setToast} />}
     {page === 'profile' && account && <Profile employee={account.profile} />}
-    {page === 'account' && account && <main id="main" className="settings-shell" tabIndex={-1}>
-      <div className="settings-heading">
-        <h1>Beranda {roleLabel[account.profile.role]}</h1>
-        <p>{account.profile.full_name}</p>
-      </div>
-      <div className="form-actions">
-        <a className="button button-primary" href="#/profil">Lihat profil</a>
-        <a className="button button-secondary" href="#/">Cek sisa cuti</a>
-      </div>
-    </main>}
-    {(page === 'profile' || page === 'account') && !account &&
+    {isLeavePage(page) && account && <Suspense fallback={<main id="main" className="leave-shell" tabIndex={-1}>
+      <h1>{title}</h1><p role="status">Memuat halaman…</p>
+    </main>}>
+      <LeavePages key={account.profile.id} page={page} employee={account.profile.id}
+        role={account.profile.role} requestId={requestMatch?.[1]} editing={!!requestMatch?.[2]} />
+    </Suspense>}
+    {(page === 'profile' || isLeavePage(page)) && !account &&
       <main id="main" className="home-shell" tabIndex={-1}>
-        <Card className="home-card" aria-labelledby="profile-loading"><h1 id="profile-loading">{titles[page]}</h1>
+        <Card className="home-card" aria-labelledby="profile-loading"><h1 id="profile-loading">{title}</h1>
           {checking ? <p role="status">Memuat profil…</p> :
             <div className="account-form">
-              <p>{accountError || 'Masuk untuk melihat profil Anda.'}</p>
+              <p>{accountError || 'Masuk untuk melanjutkan.'}</p>
               <div className="form-actions">
                 <a className="button button-primary" href="#/masuk">Masuk</a>
                 {accountError && <Button variant="secondary" onClick={() => setRetry(value => value + 1)}>Coba lagi</Button>}

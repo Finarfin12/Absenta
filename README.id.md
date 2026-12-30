@@ -1,6 +1,6 @@
 # Absenta
 
-Absenta adalah aplikasi cuti tahunan untuk Windows dan Android. Fase 1 menambahkan cek saldo publik, login karyawan, pemulihan kata sandi, Profil, dan Pengaturan akun pada tampilan Terpusat.
+Absenta adalah aplikasi cuti tahunan untuk Windows dan Android. Aplikasi mendukung cek saldo publik, login karyawan, Profil, dan Pengaturan. Setelah masuk, karyawan dapat mengajukan cuti sehari penuh atau setengah hari, mengubah atau membatalkan pengajuan yang memenuhi syarat, melihat buku besar saldo, dan memantau cuti serta hari libur di kalender.
 
 ## Jalankan secara lokal
 
@@ -29,9 +29,10 @@ npm run test:sql
 cargo check --locked --manifest-path src-tauri/Cargo.toml
 npx playwright install chromium
 node scripts/check-ui.mjs
+node scripts/check-ui.mjs .qa/screenshots/fase-2 --phase2
 ```
 
-Uji SQL memakai PGlite dalam memori. Untuk menguji persetujuan serentak pada PostgreSQL native, isi `$env:ABSENTA_PG_BIN` dengan path folder `bin` PostgreSQL lokal sebelum menjalankan `npm run test:sql`. Runner membuat cluster sementara yang hanya menerima koneksi loopback, memeriksa sisa data uji, dan menghentikan cluster. Skrip Playwright menguji build frontend dengan respons Supabase mock, memeriksa WCAG AA lewat axe, dan menyimpan tangkapan layar ke `.qa/screenshots`. Untuk mengganti tujuan, sertakan path sebagai argumen pertama. Pengujian ini mengirim 0 email.
+Uji SQL memakai PGlite dalam memori. Isi `$env:ABSENTA_PG_BIN` dengan path folder `bin` PostgreSQL 18 untuk menguji persetujuan serentak dan publication kalender pada PostgreSQL native. Runner membuat cluster sementara di loopback, memeriksa sisa data uji, dan menghentikan cluster. Playwright menjalankan build frontend dengan mock HTTP dan WebSocket Supabase, memeriksa WCAG AA lewat axe, dan menyimpan tangkapan layar ke `.qa/screenshots`. Sertakan path sebagai argumen pertama untuk mengganti tujuan. Pengujian ini mengirim 0 email.
 
 ## File utama
 
@@ -43,6 +44,7 @@ Uji SQL memakai PGlite dalam memori. Untuk menguji persetujuan serentak pada Pos
 | `src-tauri` | Entry point Rust, konfigurasi jendela Windows, dan ikon |
 | `supabase/migrations/0001_absenta_core.sql` | 13 tabel, proyeksi kalender, RLS, dan RPC transaksi cuti |
 | `supabase/migrations/0002_absenta_accounts.sql` | Preferensi akun, pencabutan sesi perangkat, dan RPC saldo khusus service role |
+| `supabase/migrations/0003_absenta_leave_calendar.sql` | Ubah pengajuan menunggu, RPC pratinjau dan saldo, kebijakan lampiran privat, serta revisi kalender Realtime |
 | `supabase/functions/public-balance-check/index.ts` | Cek saldo publik, login ID karyawan, dan pemulihan kata sandi |
 | `supabase/seed.sql` | Satu baris pengaturan perusahaan dengan mode Paralel, OTP saldo publik aktif, dan kuota 12 hari |
 | `_legacy_prototype` | Arsip prototipe awal |
@@ -51,6 +53,8 @@ Uji SQL memakai PGlite dalam memori. Untuk menguji persetujuan serentak pada Pos
 
 Isi baris tunggal pengaturan sebelum menerima pengajuan. Perusahaan dapat menetapkan AM bawaan dan memilih HR serta GM penanggung jawab. Jika HR atau GM belum ditetapkan, jalur hanya dibentuk bila ada tepat satu karyawan aktif yang memenuhi peran tersebut. Konfigurasi penyetuju yang kurang atau ambigu memblokir pengajuan. Setiap pengajuan menyimpan mode dan daftar penyetuju saat dikirim. Pengajuan lintas tahun mereservasi dan memotong hari kerja berdasarkan tahun kalender masing-masing. Status verifikasi cloud tersedia di laporan uji.
 
+Fase 2 membutuhkan migrasi `0003_absenta_leave_calendar.sql` pada database Supabase dengan Storage. Migrasi menyiapkan bucket privat `leave-attachments` untuk PDF, JPEG, dan PNG hingga 5 MiB. Kalender berlangganan pembaruan revisi di `supabase_realtime`, lalu memuat tanggal dan nama sesuai filter melalui `fn_leave_calendar`. Jika project Supabase diganti untuk build Tauri, sesuaikan origin HTTPS dan WebSocket di `src-tauri/tauri.conf.json`.
+
 [Design system](docs/Design-System.md) · [English README](README.md)
 
-[Hasil Uji Fase 1](docs/Hasil-Uji-Fase-1.md)
+[Hasil Uji Fase 1](docs/Hasil-Uji-Fase-1.md) · [Hasil Uji Fase 2](docs/Hasil-Uji-Fase-2.md)

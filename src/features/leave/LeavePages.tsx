@@ -1,0 +1,223 @@
+import { useState } from 'react'
+import { ArrowLeft, CalendarDays, Download, FileText, History, Plus } from 'lucide-react'
+import { Button, Card, Modal } from '../../components/ui'
+import { supabase } from '../../lib/account'
+import type { EmployeeRole } from '../../lib/leave'
+import {
+  cancelLeave, fetchBalance, getRequest, leaveBucket, listRequests, pageSize, type LeaveRequest, type LedgerEntry,
+} from '../../lib/leave-api'
+import { Calendar } from './Calendar'
+import { LeaveForm } from './LeaveForm'
+import { dateRange, displayStatus, durationLabels, formatDays, formatTime, LoadState, Pagination, StatusBadge, TextArea, today, useLoad } from './shared'
+
+const leaveTitles = {
+  account: 'Beranda', apply: 'Ajukan cuti', requests: 'Cuti saya', balance: 'Riwayat saldo',
+}
+export type LeavePage = keyof typeof leaveTitles
+const links = [
+  ['account', '#/beranda', CalendarDays],
+  ['requests', '#/cuti-saya', FileText],
+  ['balance', '#/riwayat-saldo', History],
+] as const
+const approvalLabels = { am: 'AM', pm: 'PM Unit', hr: 'HR', gm: 'GM' }
+const decisionLabels = { pending: 'Menunggu', approved: 'Disetujui', rejected: 'Ditolak' }
+
+export function LeavePages({ page, employee, role, requestId, editing }: {
+  page: LeavePage; employee: string; role: EmployeeRole; requestId?: string; editing: boolean
+}) {
+  return <main id="main" className="leave-shell" tabIndex={-1}>
+    <nav aria-label="Navigasi cuti" className="leave-nav">
+      {links.map(([id, href, Icon]) => <a key={id} href={href} aria-current={page === id ? 'page' : undefined}>
+        <Icon size={17} aria-hidden="true" />{leaveTitles[id]}
+      </a>)}
+    </nav>
+    {page === 'account' && <Calendar role={role} />}
+    {page === 'apply' && <LeaveForm employee={employee} />}
+    {page === 'requests' && (requestId ? <Detail key={requestId} employee={employee} id={requestId} editing={editing} /> : <Requests employee={employee} />)}
+    {page === 'balance' && <BalanceHistory employee={employee} />}
+    {page === 'account' && <div className="form-actions">
+      <a className="button button-secondary" href="#/profil">Lihat profil</a>
+      <a className="button button-secondary" href="#/">Cek sisa cuti</a>
+    </div>}
+  </main>
+}
+
+function Requests({ employee }: { employee: string }) {
+  const [page, setPage] = useState(0)
+  const { data, error, reload } = useLoad(employee + '/' + page, signal => listRequests(employee, page, signal))
+  return <>
+    <div className="leave-heading">
+      <div><h1>Cuti saya</h1><p>Lihat status dan detail pengajuan cuti Anda.</p></div>
+      <a className="button button-primary" href="#/ajukan-cuti"><Plus size={18} aria-hidden="true" />Ajukan cuti</a>
+    </div>
+    <Card className="leave-list" aria-label="Daftar pengajuan">
+      {data ? data.length === 0 ? <p className="leave-empty">Belum ada pengajuan cuti.</p> : <>
+        <ul>{data.slice(0, pageSize).map(row => <li key={row.id}>
+          <a className="leave-request-link" href={'#/cuti-saya/' + row.id}>
+            <div><strong>{dateRange(row.start_date, row.end_date)}</strong><p>{row.request_code} · {formatDays(row.working_days)}</p></div>
+            <StatusBadge status={displayStatus(row.status, row.end_date)} />
+          </a>
+        </li>)}</ul>
+        <Pagination page={page} count={data.length} change={setPage} />
+      </> : <div className="leave-empty"><LoadState error={error} reload={reload} /></div>}
+    </Card>
+  </>
+}
+
+function Detail({ employee, id, editing }: { employee: string; id: string; editing: boolean }) {
+  const { data, error, reload } = useLoad(employee + '/' + id + '/' + editing, signal => getRequest(employee, id, signal))
+  const [cancel, setCancel] = useState(false)
+  const [message, setMessage] = useState('')
+  const [download, setDownload] = useState(false)
+  const editable = data?.status === 'pending' && data.end_date >= today()
+  if (editing && data && editable) return <LeaveForm key={data.updated_at} request={data} employee={employee} />
+
+  async function downloadAttachment(path: string) {
+    setMessage('')
+    setDownload(true)
+    try {
+      const result = await supabase!.storage.from(leaveBucket).download(path)
+      if (result.error) { setMessage('Lampiran belum bisa diunduh.'); return }
+      const url = URL.createObjectURL(result.data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'lampiran-cuti.' + path.split('.').at(-1)
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+    } catch {
+      setMessage('Lampiran belum bisa diunduh.')
+    } finally {
+      setDownload(false)
+    }
+  }
+
+  return <>
+    <a className="leave-back" href="#/cuti-saya"><ArrowLeft size={16} aria-hidden="true" />Cuti saya</a>
+    <div className="leave-heading"><div><h1>Detail Pengajuan</h1>{data && <p>{data.request_code}</p>}</div>
+      {data && <StatusBadge status={displayStatus(data.status, data.end_date)} />}
+    </div>
+    {data === undefined ? <LoadState error={error} reload={reload} /> : !data ? <p>Pengajuan tidak ditemukan.</p> : <>
+      <div className="leave-detail-grid">
+        <Card className="leave-form-card" aria-labelledby="detail-type">
+          <h2 id="detail-type">Cuti Tahunan</h2>
+          <dl className="identity-list detail-list">
+            <div><dt>Tanggal cuti</dt><dd>{dateRange(data.start_date, data.end_date)}</dd></div>
+            <div><dt>Durasi</dt><dd>{durationLabels[data.duration_type]} · {formatDays(data.working_days)}</dd></div>
+            <div><dt>Alasan</dt><dd className="preserve-lines">{data.reason}</dd></div>
+            {data.cancel_reason && <div><dt>Alasan pembatalan</dt><dd className="preserve-lines">{data.cancel_reason}</dd></div>}
+          </dl>
+          {data.attachment_path && <Button variant="secondary" disabled={download} onClick={() => void downloadAttachment(data.attachment_path!)}>
+            <Download size={17} aria-hidden="true" />Unduh lampiran
+          </Button>}
+          {message && <p role="status">{message}</p>}
+          <div className="form-actions">
+            {editable && <>
+              <a className="button button-primary" href={'#/cuti-saya/' + data.id + '/ubah'}>Ubah pengajuan</a>
+              <Button variant="secondary" onClick={() => setCancel(true)}>Batalkan pengajuan</Button>
+            </>}
+            {data.status === 'approved' && data.start_date > today() &&
+              <Button variant="secondary" onClick={() => setCancel(true)}>Ajukan pembatalan</Button>}
+          </div>
+        </Card>
+        <Card className="leave-form-card" aria-labelledby="approval-timeline">
+          <h2 id="approval-timeline">Linimasa pengajuan</h2>
+          <ol className="leave-timeline">
+            <li><strong>Pengajuan dikirim</strong><p>{formatTime(data.created_at)}</p></li>
+            {data.leave_approvals.slice().sort((a, b) => a.sequence_order - b.sequence_order).map(approval => <li key={approval.sequence_order}>
+              <strong>{approvalLabels[approval.approver_role]}</strong>
+              <p>{decisionLabels[approval.status]}{approval.acted_at && ' · ' + formatTime(approval.acted_at)}</p>
+              {approval.note && <p className="preserve-lines">{approval.note}</p>}
+            </li>)}
+            {data.leave_approvals.length === 0 && <li><strong>Pengajuan eksekutif</strong><p>Persetujuan tercatat saat pengajuan dikirim.</p></li>}
+            {data.status !== 'pending' && <li><StatusBadge status={displayStatus(data.status, data.end_date)} /><p>{formatTime(data.updated_at)}</p></li>}
+          </ol>
+        </Card>
+      </div>
+      {cancel && <CancelDialog request={data} close={() => setCancel(false)} onDone={() => {
+        setCancel(false)
+        if (editing) window.location.hash = '#/cuti-saya/' + id
+        reload()
+        setMessage(data.status === 'approved' ? 'Pembatalan diajukan ke HR.' : 'Pengajuan dibatalkan.')
+      }} />}
+    </>}
+  </>
+}
+
+function CancelDialog({ request, close, onDone }: { request: LeaveRequest; close: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const needsReason = request.status === 'approved'
+  const title = needsReason ? 'Ajukan pembatalan' : 'Batalkan pengajuan'
+  return <Modal title={title} onClose={() => { if (!busy) close() }}>
+    <form className="account-form" noValidate onSubmit={async event => {
+      event.preventDefault()
+      if (busy) return
+      if (needsReason && !reason.trim()) { setError('Isi alasan pembatalan.'); return }
+      setError('')
+      setBusy(true)
+      try { await cancelLeave(request.id, reason); onDone() }
+      catch (failure) { setError((failure as Error).message) }
+      finally { setBusy(false) }
+    }}>
+      {needsReason ? <TextArea id="cancel-reason" required label="Alasan pembatalan" rows={3} value={reason}
+        error={error === 'Isi alasan pembatalan.' ? error : undefined} onChange={event => { setReason(event.target.value); setError('') }} />
+        : <p>Pengajuan ini akan dihapus dari antrean persetujuan.</p>}
+      {error && error !== 'Isi alasan pembatalan.' && <p className="field-error" role="alert">{error}</p>}
+      <div className="form-actions">
+        <Button type="submit" disabled={busy}>{title}</Button>
+        <Button variant="secondary" disabled={busy} onClick={close}>Kembali</Button>
+      </div>
+    </form>
+  </Modal>
+}
+
+const ledgerLabels: Record<LedgerEntry['entry_type'], string> = {
+  annual_quota: 'Kuota tahunan', leave_deduction: 'Pemotongan cuti',
+  cancel_refund: 'Pengembalian saldo', hr_adjustment: 'Penyesuaian saldo',
+}
+
+function BalanceHistory({ employee }: { employee: string }) {
+  const current = Number(today().slice(0, 4))
+  const [query, setQuery] = useState({ year: current, page: 0 })
+  const { data, error, reload } = useLoad(employee + '/' + query.year + '/' + query.page,
+    signal => fetchBalance(employee, query.year, query.page, signal))
+  const { balance, entries } = data ?? {}
+  return <>
+    <div className="leave-heading">
+      <div><h1>Riwayat saldo</h1><p>Buku besar Cuti Tahunan</p></div>
+      <form className="year-filter" onSubmit={event => {
+        event.preventDefault()
+        const year = Number(new FormData(event.currentTarget).get('year'))
+        setQuery({ year, page: 0 })
+      }}>
+        <label htmlFor="ledger-year">Tahun</label>
+        <input type="number" id="ledger-year" name="year" defaultValue={current} min="1" max="9999" step="1" required />
+        <Button type="submit" variant="secondary">Tampilkan</Button>
+      </form>
+    </div>
+    {balance && entries ? <>
+      <dl className="ledger-balances">
+        {Object.entries({ Kuota: balance.quota, Terpakai: balance.used, Menunggu: balance.pending, 'Sisa tersedia': balance.available })
+          .map(([label, value]) => <div key={label} className="card"><dt>{label}</dt><dd>{formatDays(value)}</dd></div>)}
+      </dl>
+      <Card className="leave-ledger" aria-labelledby="ledger-entries">
+        <h2 id="ledger-entries">Mutasi saldo {query.year}</h2>
+        {entries.length === 0 ? <p>Belum ada mutasi pada tahun ini.</p> : <>
+          <table>
+            <thead><tr><th scope="col">Tanggal</th><th scope="col">Jenis mutasi</th><th scope="col">Perubahan</th><th scope="col">Saldo akhir</th><th scope="col">Keterangan</th></tr></thead>
+            <tbody>{entries.slice(0, pageSize).map(entry => <tr key={entry.id}>
+              <td><span className="ledger-mobile-label" aria-hidden="true">Tanggal</span>{formatTime(entry.created_at)}</td>
+              <td><span className="ledger-mobile-label" aria-hidden="true">Jenis mutasi</span>{ledgerLabels[entry.entry_type]}</td>
+              <td><span className="ledger-mobile-label" aria-hidden="true">Perubahan</span>
+                <span className={entry.delta_days > 0 ? 'delta-positive' : 'delta-negative'}>{entry.delta_days > 0 ? '+' : '−'}{formatDays(Math.abs(entry.delta_days))}</span></td>
+              <td><span className="ledger-mobile-label" aria-hidden="true">Saldo akhir</span>{formatDays(entry.balance_after)}</td>
+              <td><span className="ledger-mobile-label" aria-hidden="true">Keterangan</span>{entry.description}</td>
+            </tr>)}</tbody>
+          </table>
+          <Pagination page={query.page} count={entries.length} change={page => setQuery({ ...query, page })} />
+        </>}
+      </Card>
+    </> : <LoadState error={error} reload={reload} />}
+  </>
+}
