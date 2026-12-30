@@ -1,0 +1,14 @@
+{
+  "identifier": "desktop-updater",
+  "description": "Allow signed desktop application updates and relaunch on Windows",
+  "platforms": [
+    "windows"
+  ],
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "updater:default",
+    "process:default"
+  ]
+}

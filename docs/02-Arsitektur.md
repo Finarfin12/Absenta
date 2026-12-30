@@ -89,7 +89,7 @@ C:\Absenta\
 3. **`job_titles`** (Master Jabatan):
    - `id`, `name` (unik, mis. `Admin Proyek`, `Staf Proyek`), `requires_am_approval` (`boolean`, default `false`), `is_active`, `created_at`.
 4. **`employees`** (Data kepegawaian):
-   - `id` (UUID), `auth_user_id` (UUID FK ke `auth.users`, unik), `employee_code` (teks unik, mis. `ABS-0142`), `full_name`, `email` (unik), `role` (`'staff' | 'pm' | 'am' | 'hr' | 'gm'`), `job_title_id` (FK `job_titles`), `business_unit_id` (FK `business_units`), `assigned_am_id` (FK `employees`, khusus jika butuh AM atau default AM perusahaan), `is_active` (`boolean`), `created_at`, `updated_at`.
+   - `id` (UUID), `auth_user_id` (UUID FK ke `auth.users`, unik), `employee_code` (teks bebas unik jangka panjang, mis. `KON-001` atau `ABS-0142`), `full_name`, `email` (unik), `role` (`'staff' | 'pm' | 'am' | 'hr' | 'gm'`), `is_super_admin` (`boolean`, default `false` — terpisah dari `role`, hanya dapat diubah via `service_role`/DB admin, memberi akses menu Administrasi & Pengaturan Aplikasi tanpa mengubah profil publik, jalur cuti pribadi, atau antrean penyetuju HR), `job_title_id` (FK `job_titles`), `business_unit_id` (FK `business_units`), `assigned_am_id` (FK `employees`, khusus jika butuh AM atau default AM perusahaan), `is_active` (`boolean`), `created_at`, `updated_at`.
 5. **`holidays`** (Kalender Libur Nasional & Cuti Bersama):
    - `id`, `holiday_date` (`date`, unik), `name`, `is_joint_leave` (`boolean`), `created_by`.
 6. **`leave_requests`** (Pengajuan Cuti Tahunan):
@@ -119,7 +119,7 @@ C:\Absenta\
 - **HR (`role = 'hr'`) & GM (`role = 'gm'`):** **0 baris** di `leave_approvals` (jalur formalitas info & catatan). Saat dikirim, RPC langsung menetapkan `leave_requests.status = 'approved'`, mencatat pemotongan saldo atomik ke `leave_balance_ledger` (bila jenis cuti memotong saldo), menampilkannya di Kalender Realtime, dan mengirim notifikasi info (`type = 'info_notice'`) ke HR/GM terkait.
 
 ### B. Hitung Hari Kerja & Pemotongan Saldo Atomik (RPC PostgreSQL)
-- Fungsi `fn_calculate_working_days(start_date, end_date, duration_type)` menghitung hari Senin–Jumat dikurangi `holidays`. Jika `duration_type` adalah `half_day_morning` / `half_day_afternoon`, wajib `start_date = end_date`, bukan hari libur/akhir pekan, dan bernilai `0.5`.
+- Fungsi `fn_calculate_working_days(start_date, end_date, duration_type)` menghitung hari Senin–Jumat dikurangi `holidays` yang bersifat hari libur (`is_observance = false`). Entri **Hari Peringatan Non-Libur** (`is_observance = true`, mis. Hari Kartini, Sumpah Pemuda) tetap tampil sebagai penanda info di kalender namun **tetap dihitung sebagai hari kerja** saat pengajuan cuti. Jika `duration_type` adalah `half_day_morning` / `half_day_afternoon`, wajib `start_date = end_date`, bukan hari libur/akhir pekan, dan bernilai `0.5`.
 - Pemotongan saldo ke `leave_balance_ledger` dilakukan di dalam **transaksi atomik database** ketika semua baris wajib di `leave_approvals` berstatus `approved` (dengan `SELECT ... FOR UPDATE` pada baris karyawan untuk mencegah *race condition* klik ganda).
 - **Pembatalan cuti disetujui:** Staf mengirim `cancel_requested` + `cancel_reason`. Ketika HR menyetujui pembatalan, status menjadi `cancelled` dan transaksi otomatis menulis baris `cancel_refund` (`+working_days`) ke `leave_balance_ledger`.
 
@@ -134,12 +134,26 @@ C:\Absenta\
    - **Database Webhook → Edge Function `send-push-fcm`** → membaca `device_tokens` Android aktif milik penerima (dan preferensi notifikasi di profil) lalu mengirim payload push via **Firebase Cloud Messaging HTTP v1 API** (memakai Service Account tersimpan di Supabase Secrets, tidak pernah di kode klien).
 2. Saat notifikasi diketuk di Android atau Windows, deep link / event Tauri membuka rute `/leave/:request_id`.
 
-### E. Kontrak MCP Absenta (v1 Read-Only)
-Server MCP (`C:\Absenta\mcp-server`) memakai `@modelcontextprotocol/sdk` (transport stdio) dan terhubung ke Supabase memakai token pengguna berizin (`HR`/`PM`/`GM`) sehingga tetap mematuhi RLS:
-- `absenta_get_calendar(start_date, end_date, business_unit?)` — siapa saja yang cuti & hari libur.
-- `absenta_get_employee_balance(query)` — sisa cuti & ringkasan ledger karyawan.
-- `absenta_list_pending_approvals(role?, business_unit?)` — daftar pengajuan menunggu persetujuan.
-- `absenta_get_monthly_summary(year, month, business_unit?)` — rekap pengajuan & total hari cuti bulanan.
+### E. Kontrak MCP Absenta (v1 · Hybrid Remote HTTP + Lokal `stdio`)
+MCP Absenta memakai `@modelcontextprotocol/sdk` dalam **2 transport** dengan kontrak 7 tool yang identik, terhubung ke Supabase 5 memakai autentikasi sesi per pengguna (OAuth 2.1 / Bearer token) sehingga selalu mematuhi RLS penuh:
+- **Transport 1 — Remote MCP (`Streamable HTTP`):** di-host sebagai Supabase Edge Function `absenta-mcp` (`https://ergirrjijqalrgpdudct.supabase.co/functions/v1/absenta-mcp`) untuk AI web (Claude.ai web/mobile, ChatGPT web) dan klien HTTP modern tanpa instalasi lokal.
+- **Transport 2 — Lokal (`stdio`):** paket Node/TS di `C:\Absenta\mcp-server` untuk OpenBot, Claude Desktop, Claude Code, Codex, Antigravity, atau klien CLI yang memakai `stdio`.
+- **Tool Baca (4 tool):**
+  - `absenta_get_calendar(start_date, end_date, business_unit?)` — siapa saja yang cuti & hari libur (tetap tanpa alasan/lampiran rekan).
+  - `absenta_get_employee_balance(query?)` — sisa cuti & ringkasan ledger (karyawan melihat saldo sendiri; HR sesuai hak akses RLS).
+  - `absenta_list_pending_approvals(role?, business_unit?)` — daftar pengajuan menunggu persetujuan sesuai cakupan peran.
+  - `absenta_get_monthly_summary(year, month, business_unit?)` — rekap pengajuan & total hari cuti bulanan.
+- **Tool Tulis Terbatas — Khusus Cuti Pribadi Pemilik Token (3 tool):**
+  - `absenta_preview_leave(start_date, end_date, duration_type?)` — dry-run tanpa menulis database: hitung hari kerja, cek bentrok se-unit, proyeksi saldo, dan jalur penyetuju.
+  - `absenta_submit_leave(start_date, end_date, duration_type, reason, confirm)` — wajib `confirm: true` setelah konfirmasi karyawan; memanggil RPC `fn_submit_leave` atas nama pemilik token sendiri.
+  - `absenta_cancel_leave(request_id, reason?, confirm)` — wajib `confirm: true`; memanggil RPC `fn_request_leave_cancellation` khusus pengajuan milik sendiri (`pending` langsung batal; `approved` sebelum tanggal mulai menjadi `cancel_requested` dengan `reason` wajib).
+- **Batasan Keamanan:** Aksi persetujuan/penolakan (`fn_decide_leave`), override darurat, penyesuaian saldo HR, dan ubah master data **tidak diekspos** ke MCP v1.
+
+### F. Distribusi & Auto-Update Lintas Platform (GitHub Releases)
+- Sumber rilis tunggal: **GitHub Releases** (`Finarfin12/Absenta`, aset `latest.json` beserta installer Windows NSIS + signature `.sig` dan `.apk` Android).
+- **Windows (`tauri-plugin-updater` + `tauri-plugin-process`):** Memeriksa `latest.json` saat aplikasi dibuka (non-blocking, gagal jaringan ditelan halus) dan saat user menekan `Periksa pembaruan` di menu Pengaturan; memverifikasi tanda tangan publik Tauri sebelum mengunduh, memasang, dan melakukan `relaunch`.
+- **Android (In-App Version Checker):** Membandingkan versi aplikasi saat ini dengan `version` di `latest.json` (plus field `android_apk_url` atau URL aset `.apk` rilis terbaru); bila lebih baru, menampilkan banner tenang & tombol `Unduh pembaruan` yang membuka tautan unduhan `.apk` aman (HTTPS khusus host GitHub Releases).
+- **Keamanan Signing Key:** Private key signing updater Tauri **tidak pernah** dimasukkan ke repositori Git; hanya **public key** yang dipasang di `tauri.conf.json`, sedangkan private key disimpan aman di mesin lokal / GitHub Actions Secrets (`TAURI_SIGNING_PRIVATE_KEY`).
 
 ---
 

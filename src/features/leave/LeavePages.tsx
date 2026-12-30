@@ -29,7 +29,7 @@ export function LeavePages({ page, employee, role, canManageAdmin, requestId, ed
     {page === 'balance' && <BalanceHistory employee={employee} />}
     {page === 'account' && <div className="form-actions">
       <a className="button button-secondary" href="#/profil">Lihat profil</a>
-      <a className="button button-secondary" href="#/">Cek sisa cuti</a>
+      <a className="button button-secondary" href="#/riwayat-saldo">Cek sisa cuti</a>
     </div>}
   </main>
 }

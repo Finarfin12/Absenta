@@ -10,6 +10,7 @@ import { Profile } from '../features/profile/Profile'
 import type { LeavePage } from '../features/leave/LeavePages'
 import { Button, Card, Toast } from '../components/ui'
 import { canManageAdministration, loadProfile, registerDevice, supabase, type Preferences, type Profile as Employee } from '../lib/account'
+import { checkForAppUpdate, type UpdateInfo } from '../lib/updater'
 
 import { NotificationBell, NotificationCenter } from '../features/notifications/NotificationCenter'
 import { useNativeNotifications } from '../features/notifications/native'
@@ -79,6 +80,17 @@ export function App() {
   const [toast, setToast] = useState('')
   const [recovered, setRecovered] = useState(false)
   const [retry, setRetry] = useState(0)
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
+  const [updateDismissed, setUpdateDismissed] = useState(false)
+  const [updateBusy, setUpdateBusy] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    void checkForAppUpdate({ silent: true }).then(info => {
+      if (active && info) setUpdateInfo(info)
+    })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     const navigate = () => {
@@ -162,6 +174,12 @@ export function App() {
   }, [retry])
 
   useEffect(() => {
+    if (account && page === 'home') {
+      window.location.hash = '#/beranda'
+    }
+  }, [account, page])
+
+  useEffect(() => {
     if (!toast) return
     const timer = window.setTimeout(() => setToast(''), 4500)
     return () => window.clearTimeout(timer)
@@ -206,6 +224,20 @@ export function App() {
         </nav>
       </div>
     </header>
+    {updateInfo && !updateDismissed && <div className="update-banner" role="status">
+      <span>Pembaruan Absenta <strong>v{updateInfo.version}</strong> tersedia.</span>
+      <div className="update-banner-actions">
+        {updateInfo.mode === 'desktop' && updateInfo.install ? (
+          <Button disabled={updateBusy} onClick={async () => {
+            setUpdateBusy(true)
+            try { await updateInfo.install!() } catch { setToast('Pembaruan gagal dipasang. Coba lagi.'); setUpdateBusy(false) }
+          }}>{updateBusy ? 'Memasang…' : 'Perbarui & mulai ulang'}</Button>
+        ) : updateInfo.downloadUrl ? (
+          <a className="button button-primary" href={updateInfo.downloadUrl} target="_blank" rel="noreferrer">Unduh pembaruan</a>
+        ) : null}
+        <Button variant="secondary" disabled={updateBusy} onClick={() => setUpdateDismissed(true)}>Nanti</Button>
+      </div>
+    </div>}
     {page === 'home' && <Home />}
     {page === 'login' && <Login recovered={recovered} onLogin={() => {
       setRecovered(false)
@@ -216,7 +248,8 @@ export function App() {
     }} />}
     {page === 'recover' && <Recovery onDone={() => { setRecovered(true); window.location.hash = '#/masuk' }} />}
     {page === 'settings' && <Settings key={account?.profile.id ?? 'guest'} theme={theme} setTheme={setTheme}
-      profile={account?.profile ?? null} device={account?.device ?? null} signOut={signOut} notify={setToast} onPreferences={updatePreferences} />}
+      profile={account?.profile ?? null} device={account?.device ?? null} signOut={signOut} notify={setToast}
+      onPreferences={updatePreferences} updateInfo={updateInfo} onUpdateFound={info => { setUpdateInfo(info); if (info) setUpdateDismissed(false) }} />}
     {page === 'notifications' && account && <NotificationCenter key={account.profile.id}
       rows={notifications.rows?.slice(0, notificationLimit)} unread={notifications.unread} unreadOnly={unreadOnly}
       setUnreadOnly={value => { setUnreadOnly(value); setNotificationLimit(pageSize) }}

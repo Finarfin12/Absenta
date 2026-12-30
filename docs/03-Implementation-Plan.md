@@ -27,7 +27,7 @@ Setiap fase di bawah berdiri sendiri, memiliki kriteria lulus jelas, dan **didel
 ---
 
 ## Fase 1 · Beranda Publik (Cek Sisa Cuti + OTP), Autentikasi & Halaman Profil
-**Status saat ini:** Sedang berjalan (didelegasikan ke Sonnettia)  
+**Status saat ini:** Selesai (lokal commit `5a51de6` + migrasi `absenta_accounts` & Edge Function `public-balance-check` aktif di Supabase 5)  
 **Tujuan:** Menyelesaikan pintu masuk aplikasi (publik & login) serta halaman Profil lengkap dengan jalur penyetuju otomatis 3 vs 4 pihak.
 
 **Tugas utama:**
@@ -45,7 +45,7 @@ Setiap fase di bawah berdiri sendiri, memiliki kriteria lulus jelas, dan **didel
 ---
 
 ## Fase 2 · Pengajuan Cuti, Setengah Hari, Batal/Ubah, Buku Besar Saldo & Kalender Realtime
-**Status saat ini:** Belum  
+**Status saat ini:** Selesai (lokal commit `5c21259` + migrasi `0003_absenta_leave_calendar`, Storage `leave-attachments` & Realtime `leave_calendar_revision` aktif di Supabase 5)  
 **Tujuan:** Menyelesaikan seluruh alur harian karyawan dari pengajuan hingga pantauan kalender realtime dan riwayat saldo.
 
 **Tugas utama:**
@@ -61,7 +61,7 @@ Setiap fase di bawah berdiri sendiri, memiliki kriteria lulus jelas, dan **didel
 ---
 
 ## Fase 3 · Ruang Kerja Peninjau (`PM`, `AM`, `HR`, `GM`), Delegasi, Override & Laporan HR
-**Status saat ini:** Belum  
+**Status saat ini:** Selesai (lokal commit `99cd334` + migrasi `0004_absenta_approvals_hr` aktif di Supabase 5)  
 **Tujuan:** Menyelesaikan seluruh alur persetujuan 3 & 4 pihak, administrasi master HR, delegasi, override darurat, dan ekspor laporan.
 
 **Tugas utama:**
@@ -77,7 +77,7 @@ Setiap fase di bawah berdiri sendiri, memiliki kriteria lulus jelas, dan **didel
 ---
 
 ## Fase 4 · Pusat Notifikasi, Windows System Tray & Android Push Notification (FCM) + Build `.exe`/`.apk`
-**Status saat ini:** Belum  
+**Status saat ini:** Build Windows (`.exe` + installer NSIS) & Android (`.apk` debug `aarch64`) + migrasi `0005` + Edge Function `send-push-fcm` di Supabase 5 sudah selesai; tinggal konfigurasi Firebase (`google-services.json` + secret/webhook Supabase 5) & uji fisik di HP Android + instalasi NSIS Windows  
 **Tujuan:** Menghadirkan notifikasi realtime di seluruh perangkat sejak v1 serta menghasilkan installer Windows dan APK Android siap uji di HP fisik.
 
 **Tugas utama:**
@@ -91,14 +91,56 @@ Setiap fase di bawah berdiri sendiri, memiliki kriteria lulus jelas, dan **didel
 
 ---
 
-## Fase 5 · MCP Absenta (v1 Read-Only)
-**Status saat ini:** Belum  
-**Tujuan:** Menyediakan server MCP lokal baca-saja agar HR/PM/GM dapat menanyakan jadwal, saldo, antrean, dan rekap Absenta langsung dari OpenBot/Claude.
+## Pembaruan Pra-Fase 5 · Admin Aplikasi Utama (`is_super_admin`)
+**Status saat ini:** Selesai (commit `e59e56a` + migrasi `0006_absenta_super_admin` aktif di Supabase 5)  
+**Tujuan:** Memisahkan hak kelola aplikasi (`is_super_admin`) dari peran kepegawaian `HR` sehingga pemilik/admin sistem tetap tampil dengan jabatan & alur cuti aslinya (`PM → HR → GM`), tidak menjadi penyetuju HR, namun tetap dapat mengelola Administrasi Master, Laporan, dan Pengaturan Aplikasi dari satu akun.
 
 **Tugas utama:**
-1. Bangun server MCP di `C:\Absenta\mcp-server` dengan 4 tool baca-saja (`absenta_get_calendar`, `absenta_get_employee_balance`, `absenta_list_pending_approvals`, `absenta_get_monthly_summary`).
-2. Hubungkan autentikasi peran ke Supabase (tetap mematuhi RLS, tanpa akses tulis).
-3. Uji pemanggilan seluruh 4 tool dan dokumentasikan cara pemasangan singkat di `C:\Absenta\mcp-server\README.md`.
+1. Tambahkan migrasi `0006_absenta_super_admin.sql`: kolom `employees.is_super_admin boolean not null default false`, helper `absenta_private.can_manage_admin()` (`role = 'hr' or is_super_admin`), pembaruan policy RLS & RPC administrasi/pengaturan/laporan agar mengizinkan `is_super_admin`, sambil menjaga `fn_build_approval_chain` & antrean persetujuan tetap murni berdasarkan `role` dan melindungi kolom `is_super_admin` dari eskalasi oleh user biasa/HR.
+2. Perbarui frontend: tampilkan menu Administrasi, Laporan, dan Pengaturan Aplikasi bila `role === 'hr' || is_super_admin`, tanpa menampilkan badge/label `HR` atau `Super Admin` di profil publik/kalender dan tanpa mengubah jalur penyetuju cuti pribadinya.
+3. Uji SQL (PostgreSQL 18.4 + PGlite) dan Playwright/Vitest untuk `T-14` (`is_super_admin` dengan `role = 'staff'`).
+
+---
+
+## Fase 5 · MCP Absenta (Hybrid Remote HTTP + Lokal `stdio` · Baca + Cuti Pribadi)
+**Status saat ini:** Selesai (lokal commit `20938e7` + migrasi `0007_absenta_mcp` & Edge Function `absenta-mcp` aktif di Supabase 5; Hosted OAuth untuk Claude.ai/ChatGPT web opsional menyusul)  
+**Tujuan:** Menyediakan MCP Absenta dalam mode **Hybrid** — Remote MCP (`Streamable HTTP` di Supabase 5 Edge Function) untuk AI web & klien modern plus server lokal `stdio` (`C:\Absenta\mcp-server`) — agar karyawan pengguna AI dapat mengecek jadwal/saldo serta mengajukan atau membatalkan cuti pribadinya dengan aman, dan HR/PM/GM dapat memantau antrean serta rekap bulanan.
+
+**Tugas utama:**
+1. Bangun inti 7 tool MCP (`absenta_get_calendar`, `absenta_get_employee_balance`, `absenta_list_pending_approvals`, `absenta_get_monthly_summary`, `absenta_preview_leave`, `absenta_submit_leave`, `absenta_cancel_leave` dengan wajib `confirm: true`).
+2. Sediakan **2 transport**: Edge Function `absenta-mcp` (`Streamable HTTP` + OAuth 2.1 / Bearer token per akun di Supabase 5) dan wrapper/server lokal `stdio` di `C:\Absenta\mcp-server`, keduanya mematuhi RLS penuh serta melewati RPC `fn_submit_leave` & `fn_request_leave_cancellation` tanpa aksi approval/override/edit master.
+3. Uji pemanggilan seluruh 7 tool pada kedua transport (termasuk penolakan `confirm: false` dan isolasi antar-akun) serta dokumentasikan cara pasang untuk AI web (Claude.ai, ChatGPT) dan klien lokal (OpenBot, Claude Code, Codex, Antigravity) di `C:\Absenta\mcp-server\README.md`.
 
 **Kriteria lulus Fase 5:**
-- Keempat tool MCP mengembalikan data akurat sesuai peran dan menolak data terlarang sesuai RLS.
+- Kedua transport (`Streamable HTTP` dan `stdio`) mengembalikan data akurat sesuai peran/RLS, dan alur pratinjau → ajukan → batalkan cuti pribadi berjalan penuh tanpa bisa menyentuh pengajuan orang lain atau mengeksekusi approval.
+
+---
+
+## Pembaruan Pasca-Fase 5 · Hari Peringatan Non-Libur di Kalender (`is_observance`)
+**Status saat ini:** Selesai (commit `ad8889c` + migrasi `0008_absenta_observances` & 23 Hari Peringatan Nasional 2026–2027 aktif di Supabase 5)  
+**Tujuan:** Menampilkan **Hari Peringatan Nasional Non-Libur** (mis. Hari Kartini, Hari Pendidikan Nasional, Hari Sumpah Pemuda, Hari Pahlawan, Hari Guru, dll.) pada Kalender Realtime sebagai penanda info tanpa mengganggu perhitungan hari kerja cuti.
+
+**Tugas utama:**
+1. Tambahkan migrasi `0008_absenta_observances.sql`: kolom `holidays.is_observance boolean not null default false` (dengan constraint bahwa `is_joint_leave` dan `is_observance` tidak keduanya `true`), perbarui seluruh fungsi hitung hari kerja (`working_days_by_year`, `fn_mcp_monthly_summary`, dll.) agar hanya mengecualikan `not is_observance`, dan kembalikan `is_observance` di payload `fn_leave_calendar`.
+2. Perbarui UI Kalender Realtime (Desktop & Android, Terang & Gelap) untuk menampilkan badge/penanda Hari Peringatan yang jelas dibedakan dari Hari Libur Nasional/Cuti Bersama, serta tambahkan pilihan kategori (`Libur nasional` / `Cuti bersama` / `Hari peringatan`) di menu **Administrasi → Kalender Libur**.
+3. Verifikasi `T-15` (hari peringatan tampil di kalender, namun pengajuan cuti pada tanggal tersebut tetap dihitung sebagai `1` hari kerja, bukan ditolak sebagai hari libur).
+
+---
+
+## Fase 6 (Final) · Perbaikan Navigasi Sesi & Auto-Update Lintas Platform (Windows + Android)
+**Status saat ini:** Selesai (fix navigasi `Cek sisa cuti`, `tauri-plugin-updater` Windows + Android In-App Update Checker, skrip `latest.json`, & workflow GitHub Actions rilis)  
+**Tujuan:** Menutup bug navigasi tombol `Cek sisa cuti` saat sudah login serta melengkapi aplikasi Windows dan Android dengan mekanisme **Auto-Update gratis berbasis GitHub Releases (`latest.json`)** agar rilis mendatang otomatis diterima seluruh perangkat.
+
+**Tugas utama:**
+1. **Perbaikan Navigasi Sesi:**
+   - Ubah tombol `Cek sisa cuti` di Beranda (`LeavePages.tsx`) agar mengarah langsung ke `#/riwayat-saldo` (atau hapus duplikasi tombol publik), dan arahkan otomatis pengguna yang sudah login dari `#/` ke `#/beranda` di `App.tsx`.
+2. **Auto-Update Windows (`tauri-plugin-updater` + `tauri-plugin-process`):**
+   - Pasang `tauri-plugin-updater` & `tauri-plugin-process` (Rust + JS), konfigurasikan `createUpdaterArtifacts: true` dan endpoint `https://github.com/Finarfin12/Absenta/releases/latest/download/latest.json` (dengan placeholder/env untuk public key signing Tauri yang aman).
+   - Tambahkan banner pembaruan non-intrusif di UI serta bagian **Versi & Pembaruan** di menu **Pengaturan** (`Periksa pembaruan`, progres unduh, tombol `Perbarui & mulai ulang`).
+3. **Auto-Update Android (In-App Update Checker):**
+   - Cek versi terbaru terhadap `latest.json` GitHub Releases (membandingkan semver dengan `package.json`/app version), validasi URL HTTPS host GitHub (`github.com` / `objects.githubusercontent.com`), dan tampilkan banner/tombol `Unduh pembaruan` di UI & menu **Pengaturan**.
+4. **Skrip & Workflow Rilis:**
+   - Tambahkan skrip pembantu pembuatan `latest.json` (mencakup platform `windows-x86_64` + `android_apk_url`) serta dokumentasi rilis & template `.github/workflows/release.yml` (tanpa hardcode secret).
+
+**Kriteria lulus Fase 6:**
+- Uji `T-16`: tombol saldo di Beranda & redirect `#/` saat login berjalan mulus; logika semver/updater (termasuk mock respons `latest.json` ada update, sudah terbaru, URL tidak aman ditolak, dan error jaringan tidak memblokir app) lulus Vitest, typecheck, `npm run build`, `cargo check`, dan Playwright Desktop/Android (Terang & Gelap).

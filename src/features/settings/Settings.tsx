@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { Bell, ChevronLeft, Laptop, LockKeyhole, LogOut, Monitor, SlidersHorizontal, Smartphone } from 'lucide-react'
+import { Bell, ChevronLeft, Download, Laptop, LockKeyhole, LogOut, Monitor, RefreshCw, SlidersHorizontal, Smartphone } from 'lucide-react'
 import { Badge, Button, Card, InputField, Modal, ThemeToggle } from '../../components/ui'
 import type { Theme } from '../../app/theme'
 import { canManageAdministration, supabase, type Preferences, type Profile } from '../../lib/account'
+import { APP_VERSION, checkForAppUpdate, type UpdateInfo } from '../../lib/updater'
 import { emailError } from '../../lib/validation'
 import { PasswordForm } from '../auth/Auth'
 
@@ -161,15 +162,84 @@ function AppSettings({ notify }: { notify: (message: string) => void }) {
   </Section>
 }
 
-export function Settings({ theme, setTheme, profile, device, signOut, notify, onPreferences }: {
+function UpdateSection({ initialUpdate, onUpdateFound }: {
+  initialUpdate: UpdateInfo | null
+  onUpdateFound: (info: UpdateInfo | null) => void
+}) {
+  const [update, setUpdate] = useState<UpdateInfo | null>(initialUpdate)
+  const [checking, setChecking] = useState(false)
+  const [installing, setInstalling] = useState(false)
+  const [progress, setProgress] = useState<number | null>(null)
+  const [status, setStatus] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => { setUpdate(initialUpdate) }, [initialUpdate])
+
+  async function handleCheck() {
+    setChecking(true)
+    setStatus('')
+    setError('')
+    try {
+      const next = await checkForAppUpdate({ silent: false })
+      setUpdate(next)
+      onUpdateFound(next)
+      if (!next) setStatus('Aplikasi sudah menggunakan versi terbaru.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Pembaruan belum bisa diperiksa.')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  async function handleInstall() {
+    if (!update?.install) return
+    setInstalling(true)
+    setError('')
+    try {
+      await update.install(setProgress)
+    } catch {
+      setError('Pembaruan gagal dipasang. Coba lagi nanti.')
+      setInstalling(false)
+    }
+  }
+
+  return <Section id="updates" title="Versi & Pembaruan" icon={<RefreshCw size={19} />}>
+    <div className="settings-row">
+      <span><strong>Absenta v{APP_VERSION}</strong>{update && <> <Badge tone="success">v{update.version} tersedia</Badge></>}</span>
+      <Button variant="secondary" disabled={checking || installing} onClick={() => void handleCheck()}>
+        {checking ? 'Memeriksa…' : 'Periksa pembaruan'}
+      </Button>
+    </div>
+    {status && <p role="status">{status}</p>}
+    {error && <p className="field-error" role="alert">{error}</p>}
+    {update && <div className="account-form">
+      {update.notes && <p>{update.notes}</p>}
+      <div className="form-actions">
+        {update.mode === 'desktop' && update.install ? (
+          <Button disabled={installing} onClick={() => void handleInstall()}>
+            <Download size={17} aria-hidden="true" />
+            {installing ? (progress !== null ? `Mengunduh ${progress}%…` : 'Memasang…') : 'Perbarui & mulai ulang'}
+          </Button>
+        ) : update.downloadUrl ? (
+          <a className="button button-primary" href={update.downloadUrl} target="_blank" rel="noreferrer">
+            <Download size={17} aria-hidden="true" />Unduh pembaruan
+          </a>
+        ) : null}
+      </div>
+    </div>}
+  </Section>
+}
+
+export function Settings({ theme, setTheme, profile, device, signOut, notify, onPreferences, updateInfo, onUpdateFound }: {
   theme: Theme
   setTheme: (theme: Theme) => void
   profile: Profile | null
   device: string | null
   signOut: () => Promise<void>
-
   notify: (message: string) => void
   onPreferences: (preferences: Preferences) => void
+  updateInfo: UpdateInfo | null
+  onUpdateFound: (info: UpdateInfo | null) => void
 }) {
   const preferences = profile?.notification_preferences
   const [notificationBusy, setNotificationBusy] = useState(false)
@@ -229,6 +299,7 @@ export function Settings({ theme, setTheme, profile, device, signOut, notify, on
         <Section id="appearance" title="Tampilan" icon={<Monitor size={19} />}>
           <ThemeToggle value={theme} onChange={setTheme} />
         </Section>
+        <UpdateSection initialUpdate={updateInfo} onUpdateFound={onUpdateFound} />
         {profile && device && <>
           <div className="settings-grid">
             <Section id="security" title="Keamanan" icon={<LockKeyhole size={19} />}>

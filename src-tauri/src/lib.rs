@@ -52,6 +52,10 @@ pub fn run() {
             android_push::android_push_token,
             android_push::take_android_notification
         ]);
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
     #[cfg(target_os = "windows")]
     let builder = builder
         .setup(|app| windows_notifications::setup(app).map_err(Into::into))

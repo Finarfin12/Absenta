@@ -32,7 +32,9 @@ Karyawan membutuhkan cara cepat untuk mengecek sisa cuti, melihat jadwal cuti re
     - **AM (3 penyetuju):** `PM Unit`, `HR`, `GM`.
     - **PM (2 penyetuju):** `HR`, `GM`.
     - **HR & GM (formalitas / info & catatan):** Langsung tercatat (`Disetujui` otomatis, tidak menunggu tombol persetujuan), otomatis masuk Kalender Realtime & Buku Besar Saldo, serta mengirim notifikasi info ke pihak terkait (HR ↔ GM).
-- **Kalender Cuti & Libur Realtime:** Tampil langsung di beranda setelah login untuk semua peran, menampilkan hari libur, cuti disetujui, dan cuti menunggu, dengan batas privasi (sesama staf tidak melihat alasan pribadi atau lampiran).
+- **Admin Aplikasi Utama terpisah dari peran HR (`is_super_admin`, dikunci user 30 Des 2026):** Pemilik/pengelola sistem dapat memiliki penanda internal `is_super_admin` terpisah dari `role` kepegawaiannya. Akun tersebut tetap tampil dengan jabatan & peran aslinya (mis. `Staf`), pengajuan cuti pribadinya tetap melalui jalur penyetuju normal (`PM → HR → GM`), tidak otomatis masuk sebagai penyetuju HR di pengajuan orang lain, namun tetap memiliki akses penuh ke menu **Administrasi** (master data, libur, laporan) dan **Pengaturan Aplikasi**.
+- **Format ID Karyawan bebas jangka panjang:** Kolom `ID Karyawan` (`employee_code`) adalah teks unik bebas (bukan wajib awalan `ABS-`) agar perusahaan bebas memakai singkatan Bisnis Unit atau nama kantor (mis. `KON-001`, `OPS-001`).
+- **Kalender Cuti & Libur Realtime:** Tampil langsung di beranda setelah login untuk semua peran, menampilkan hari libur nasional, cuti bersama, **hari peringatan non-libur** (penanda info di kalender yang tetap dihitung sebagai hari kerja saat menghitung durasi cuti), cuti disetujui, dan cuti menunggu, dengan batas privasi (sesama staf tidak melihat alasan pribadi atau lampiran).
 - **Notifikasi Push v1:** Dalam aplikasi (lonceng header), Windows Desktop (System Tray), dan Android Push (FCM + Supabase Edge Functions).
 - **5 Fitur Operasional Wajib v1:** Batal & ubah pengajuan, Buku Besar Mutasi Saldo, Cuti setengah hari (`0,5 hari`), Ekspor Laporan HR (`.xlsx`, `.csv`, `.pdf`), serta Delegasi Penyetuju & Override Darurat HR/GM.
 - **Jenis Cuti & Lampiran (dikunci user 30 Des 2026):** Hanya ada satu jenis cuti yaitu **Cuti Tahunan** (tanpa jenis cuti lain seperti sakit/menikah/melahirkan/kedukaan). Lampiran bukti (mis. surat dokter atau bukti pendukung lain) bersifat **opsional** (tidak pernah wajib, label UI cukup `Lampiran` tanpa kata "opsional").
@@ -104,16 +106,22 @@ Mohon konfirmasi sebelum delegasi kode dimulai (jika disetujui sebagaimana adany
 - **AC-7.2:** Di Windows Desktop, aplikasi dapat berjalan di *system tray* dan memunculkan native Windows notification saat ada pengajuan baru atau perubahan status.
 - **AC-7.3:** Di Android, saat aplikasi ditutup, Supabase Edge Function mengirim push notification melalui Firebase Cloud Messaging (FCM) ke token perangkat aktif karyawan/peninjau, dan ketukan notifikasi membuka detail pengajuan terkait.
 
-### M8 · MCP Absenta (v1 Read-Only)
-- **AC-8.1:** Server MCP lokal/Node untuk Absenta menyediakan tool baca saja: cek sisa cuti karyawan, daftar siapa yang cuti pada rentang tanggal/unit, daftar antrean menunggu persetujuan, dan ringkasan rekap bulanan per Bisnis Unit.
-- **AC-8.2:** Akses MCP memakai token autentikasi terikat peran (`HR`, `PM`, `GM`) sehingga tetap mematuhi batas visibilitas data (RLS).
+### M8 · MCP Absenta (v1 · Hybrid Remote HTTP + Lokal `stdio` · Baca + Cuti Pribadi)
+- **AC-8.1:** MCP Absenta tersedia dalam **2 mode transport** memakai logika 7 tool yang sama: **Remote MCP (`Streamable HTTP`)** di Supabase Edge Function (agar dapat diakses langsung dari AI web seperti Claude.ai web/mobile & ChatGPT web maupun klien desktop/CLI) dan **lokal `stdio`** (`C:\Absenta\mcp-server`) untuk klien CLI/desktop yang butuh transport lokal.
+- **AC-8.2:** Menyediakan 4 tool baca (cek sisa cuti karyawan, daftar siapa yang cuti pada rentang tanggal/unit, daftar antrean menunggu persetujuan, dan ringkasan rekap bulanan per Bisnis Unit) yang memakai autentikasi sesi pengguna (`Staf`, `AM`, `PM`, `HR`, `GM`) via OAuth 2.1 / Bearer token sehingga selalu mematuhi batas visibilitas data (RLS).
+- **AC-8.3:** Karyawan dapat mengajukan dan membatalkan cuti pribadinya lewat AI melalui 3 tool terbatas (`absenta_preview_leave` untuk pratinjau hari kerja/bentrok/saldo tanpa menulis, `absenta_submit_leave` dengan `confirm: true` lewat `fn_submit_leave`, dan `absenta_cancel_leave` dengan `confirm: true` lewat `fn_request_leave_cancellation`). Pemilik token hanya bisa mengajukan/membatalkan cutinya sendiri; aksi persetujuan/penolakan, override, dan ubah master tetap tidak tersedia di MCP v1.
+
+### M9 · Auto-Update Lintas Platform & Navigasi Sesi Stabil (Fase 6 Final)
+- **AC-9.1:** Setelah login, tombol saldo di Beranda mengarah langsung ke `Riwayat saldo` (`#/riwayat-saldo`), dan pengguna yang sudah masuk serta membuka `#/` otomatis diarahkan ke `#/beranda` (tidak terlempar ke form Cek Sisa Cuti publik).
+- **AC-9.2:** **Windows Desktop** memakai `tauri-plugin-updater` yang memeriksa `latest.json` dari **GitHub Releases** secara berkala/saat dibuka serta menyediakan tombol `Periksa pembaruan` di **Pengaturan**, dengan verifikasi tanda tangan kriptografi sebelum memasang dan restart otomatis.
+- **AC-9.3:** **Android** memakai pemeriksa versi in-app terhadap `latest.json` dari **GitHub Releases** yang menampilkan banner & tombol `Unduh pembaruan` menuju aset `.apk` rilis terbaru (dan tetap tampil di **Pengaturan** dengan nomor versi saat ini).
 
 ---
 
 ## 5. Non-Goals (Di Luar Cakupan v1)
 - Chatbot AI atau asisten percakapan di dalam UI aplikasi Absenta.
 - OCR otomatis pembaca foto surat dokter (dicatat untuk fase 2).
-- Aksi tulis/persetujuan cuti melalui MCP (MCP v1 khusus *read-only*).
+- Aksi persetujuan/penolakan cuti, override darurat, penyesuaian saldo HR, dan ubah master data melalui MCP (MCP v1 hanya mengizinkan baca + pengajuan & pembatalan cuti pribadi pemilik token).
 - Integrasi payroll / sistem absensi fingerprint eksternal.
 - Pengelolaan gaji atau dokumen HR di luar cuti/izin.
 - Aplikasi iOS (fokus v1 adalah Windows `.exe` dan Android `.apk`).
