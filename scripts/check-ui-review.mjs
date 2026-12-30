@@ -17,14 +17,13 @@ const pm2 = '10000000-0000-4000-8000-000000000007'
 const first = '2027-01-04'
 const last = '2027-01-08'
 
-export function mockReviewService() {
+export function mockReviewService({ holidays = new Map(), onHolidayChange = () => {} } = {}) {
   const units = new Map([[unit, { id: unit, name: 'Operasional', is_active: true, pm_employee_id: pm }],
     [otherUnit, { id: otherUnit, name: 'Distribusi', is_active: true, pm_employee_id: pm2 }]])
   const jobs = new Map([[job, { id: job, name: 'Operasional', is_active: true, requires_am_approval: false }]])
   const workers = new Map([['Staf Contoh','staff','10000000-0000-4000-8000-000000000001'],['PM Unit','pm',pm],['PM Pengganti','pm',pm2]]
     .map(([full_name,role,id], i) => [id,{ id, full_name, role, employee_code: 'TEST-ABS-' + i, email: 'test-abs-' + i + '@example.test',
       job_title_id: job, business_unit_id: unit, assigned_am_id: null, is_active: true }]))
-  const holidays = new Map()
   const delegations = new Map()
   const ledger = new Map()
   const requests = new Map()
@@ -114,11 +113,13 @@ export function mockReviewService() {
     if (request.method() === 'POST') {
       const id = randomUUID()
       table.set(id,{ ...body,id })
+      if (name === 'holidays') onHolidayChange()
       return send({ id },201)
     }
     const id = url.searchParams.get('id').slice(3)
     if (request.method() === 'PATCH') table.set(id,{ ...table.get(id),...body,id })
     if (request.method() === 'DELETE') assert.equal(table.delete(id),true)
+    if (name === 'holidays') onHolidayChange()
     return send({ id })
   }
   function cleanup() {
@@ -271,12 +272,12 @@ export async function verifyReviewFlows({ page, origin, service, screenshot, log
   await button('Kalender Libur').click()
   await button('Tambah').click()
   await dialog().getByLabel('Nama').fill('Libur Uji')
-  await fillDate('Tanggal libur',last,dialog())
-  await dialog().getByLabel('Cuti bersama').check()
+  await fillDate('Tanggal',last,dialog())
+  await dialog().getByLabel('Jenis hari').selectOption('joint')
   await button('Simpan',dialog()).click()
   await expect(page.getByText(/Cuti bersama/)).toBeVisible()
   await page.getByRole('button',{name:'Hapus Libur Uji'}).click()
-  await button('Hapus hari libur',dialog()).click()
+  await button('Hapus entri kalender',dialog()).click()
   await expect(page.getByText('Hari libur dihapus.')).toBeVisible()
   await button('Catat Manual').click()
   await page.getByLabel('Karyawan').selectOption({ label:'Staf Contoh · TEST-ABS-0' })

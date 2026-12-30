@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Radio } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Info, Plus, Radio } from 'lucide-react'
 import { Badge, Button, Card } from '../../components/ui'
 import { roleLabel, supabase } from '../../lib/account'
+import { holidayCategory, holidayLabels } from '../../lib/holiday'
 import { calendarDays, type EmployeeRole } from '../../lib/leave'
 import { fetchCalendar, type CalendarData, type CalendarLeave, type Scope } from '../../lib/leave-api'
 import { dateValue, toDate, today } from './shared'
@@ -14,8 +15,10 @@ const scopes: Record<Scope, string> = { all: 'Semua', unit: 'Unit saya', mine: '
 function eventDays(data: CalendarData | undefined, date: string) {
   const holiday = data?.holidays.find(item => item.date === date)
   const day = toDate(date).getUTCDay()
-  const leaves = holiday || day === 0 || day === 6 ? [] : data?.leaves.filter(item => date >= item.start && date <= item.end) ?? []
-  return { holiday, leaves }
+  const category = holiday && holidayCategory(holiday.joint, holiday.is_observance)
+  const isWorkingDay = (!holiday || holiday.is_observance) && day !== 0 && day !== 6
+  const leaves = isWorkingDay ? data?.leaves.filter(item => date >= item.start && date <= item.end) ?? [] : []
+  return { holiday, category, leaves }
 }
 
 function leaveText(leave: CalendarLeave) {
@@ -90,11 +93,11 @@ export function Calendar({ role }: { role: EmployeeRole }) {
   }
 
   const data = result?.key === key ? result.data : undefined
-  const { holiday, leaves } = eventDays(data, selected)
+  const { holiday, category, leaves } = eventDays(data, selected)
 
   return <>
     <div className="leave-heading">
-      <div><h1>Beranda {roleLabel[role]}</h1><p>Kalender cuti dan libur</p></div>
+      <div><h1>Beranda {roleLabel[role]}</h1><p>Kalender cuti, libur, dan peringatan</p></div>
       <a className="button button-primary" href="#/ajukan-cuti"><Plus size={18} aria-hidden="true" />Ajukan cuti</a>
     </div>
     {(connection === 'offline' || loadError) && <div className="leave-banner" role="alert">
@@ -120,22 +123,26 @@ export function Calendar({ role }: { role: EmployeeRole }) {
         <div className="calendar-grid">
           {weekdays.map(day => <span className="calendar-weekday" key={day} aria-hidden="true">{day}</span>)}
           {days.map(date => {
-            const { holiday: dayHoliday, leaves: entries } = eventDays(data, date)
+            const { holiday: dayHoliday, category: dayCategory, leaves: entries } = eventDays(data, date)
             const count = entries.length + Number(!!dayHoliday)
             return <button type="button" key={date} className="calendar-day" data-outside={date.slice(0, 7) !== month.slice(0, 7)}
               aria-current={date === localDay ? 'date' : undefined} aria-pressed={date === selected}
-              aria-label={longDay.format(toDate(date)) + (count ? ', ' + count + ' agenda' : '')}
+              aria-label={longDay.format(toDate(date)) + (count ? ', ' + count + ' agenda' : '')
+                + (dayHoliday && dayCategory ? ', ' + holidayLabels[dayCategory] + ': ' + dayHoliday.name : '')}
               onClick={() => {
                 setSelected(date)
                 if (date.slice(0, 7) !== month.slice(0, 7)) setMonth(date.slice(0, 7) + '-01')
               }}>
               <span className="calendar-date">{Number(date.slice(8))}</span>
-              {dayHoliday && <span className="calendar-event holiday-event">{dayHoliday.name}</span>}
+              {dayHoliday && dayCategory && <span className={'calendar-event holiday-event ' + dayCategory}>
+                {dayCategory === 'observance' ? 'Peringatan' : holidayLabels[dayCategory]} · {dayHoliday.name}
+              </span>}
               {entries.slice(0, 2).map((entry, index) => <span key={index} className={'calendar-event ' + entry.status}>
                 {entry.name}{entry.duration === 'full_day' ? '' : ' · ½ hari'}
               </span>)}
               {entries.length > 2 && <span className="calendar-more">+{entries.length - 2} lainnya</span>}
-              {count > 0 && <span aria-hidden="true" className="calendar-dot" />}
+              {dayCategory === 'observance' ? <Info aria-hidden="true" className="calendar-observance-icon" size={12} />
+                : count > 0 && <span aria-hidden="true" className={'calendar-dot ' + (dayCategory ?? '')} />}
             </button>
           })}
         </div>
@@ -144,7 +151,9 @@ export function Calendar({ role }: { role: EmployeeRole }) {
         <div className="calendar-agenda-heading"><CalendarDays size={19} aria-hidden="true" /><h2 id="agenda-title">Agenda</h2></div>
         <p className="agenda-date">{longDay.format(toDate(selected))}</p>
         <div aria-live="polite" className="agenda-list">
-          {holiday && <div className="agenda-item"><strong>{holiday.name}</strong><p>{holiday.joint ? 'Cuti bersama' : 'Libur nasional'}</p></div>}
+          {holiday && category && <div className="agenda-item"><strong>{holiday.name}</strong>
+            <span className={'badge holiday-event ' + category}>{holidayLabels[category]}</span>
+          </div>}
           {leaves.map((entry, index) => <div key={index} className="agenda-item">
             <strong>{entry.name}</strong>{entry.unit && <p>{entry.unit}</p>}
             <Badge tone={entry.status === 'pending' ? 'warning' : 'success'}>{leaveText(entry)}</Badge>

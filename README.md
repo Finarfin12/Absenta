@@ -66,6 +66,7 @@ The SQL test uses in-memory PGlite by default. Set `$env:ABSENTA_PG_BIN` to the 
 | `supabase/migrations/0003_absenta_leave_calendar.sql` | Pending edits, leave preview and balance RPCs, private attachment policies, and the Realtime calendar revision |
 | `supabase/migrations/0004_absenta_approvals_hr.sql` | Reviewer workspace, delegation, emergency overrides, manual leave, executive summary, and HR reporting |
 | `supabase/migrations/0006_absenta_super_admin.sql` | App administrator permissions, private access flag, and cancellation management |
+| `supabase/migrations/0008_absenta_observances.sql` | Non-holiday observances in the calendar and workday calculations |
 | `supabase/functions/public-balance-check/index.ts` | Public balance, employee-code sign-in, and password recovery |
 | `supabase/seed.sql` | Single company settings row, with Parallel mode, public balance OTP enabled, and 12-day annual quota |
 | `_legacy_prototype` | Archived original prototype |
@@ -81,3 +82,5 @@ Phase 2 requires migration `0003_absenta_leave_calendar.sql` on a Supabase datab
 [Phase 1 test report](docs/Hasil-Uji-Fase-1.md) · [Phase 2 test report](docs/Hasil-Uji-Fase-2.md) ? [Phase 3 test report](docs/Hasil-Uji-Fase-3.md)
 
 [Phase 4 test report](docs/Hasil-Uji-Fase-4.md)
+
+Apply migration 0008 before using the updated calendar. Under Administration > Holiday Calendar, HR and Superadmins can choose a national holiday, a joint leave day, or an observance. Observances appear in the live calendar and still count as working days when they fall on weekdays.

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Card, Modal } from '../../components/ui'
 import { roleLabel, supabase } from '../../lib/account'
+import { holidayCategory, holidayLabels } from '../../lib/holiday'
 import type { LedgerEntry } from '../../lib/leave-api'
 import { durationLabels, formatDay, formatDays, formatTime, LoadState, today, useLoad } from '../leave/shared'
 import { listHolidays, listJobs, listUnits, listWorkers, read, rpc, type Holiday, type Job, type Unit, type Worker } from './api'
@@ -61,21 +62,21 @@ function MasterSection({ kind, data, saved }: { kind: Master; data: Data; saved:
     </ul>}
     {editing && <MasterDialog kind={kind} data={data} row={editing === 'new' ? undefined : editing}
       close={() => setEditing(null)} saved={() => { setEditing(null); saved('Perubahan tersimpan.') }} />}
-    {deleting && <Modal title="Hapus hari libur" onClose={() => { if (!mutation.busy) setDeleting(null) }}>
+    {deleting && <Modal title="Hapus entri kalender" onClose={() => { if (!mutation.busy) setDeleting(null) }}>
       <div className="account-form"><p>{deleting.name} · {formatDay(deleting.holiday_date)}</p>
         {mutation.error && <p className="field-error" role="alert">{mutation.error}</p>}
         <Button disabled={mutation.busy} onClick={async () => {
           if (await mutation.run(async () => read(await supabase!.from('holidays').delete().eq('id', deleting.id).select('id').single()))) {
-            setDeleting(null); saved('Hari libur dihapus.')
+            setDeleting(null); saved('Entri kalender dihapus.')
           }
-        }}>Hapus hari libur</Button>
+        }}>Hapus entri kalender</Button>
       </div>
     </Modal>}
   </Card>
 }
 
 function masterDetail(row: MasterRow, data: Data) {
-  if ('holiday_date' in row) return formatDay(row.holiday_date) + (row.is_joint_leave ? ' · Cuti bersama' : '')
+  if ('holiday_date' in row) return formatDay(row.holiday_date) + ' · ' + holidayLabels[holidayCategory(row.is_joint_leave, row.is_observance)]
   const status = row.is_active ? 'Aktif' : 'Nonaktif'
   if ('pm_employee_id' in row) return (data.workers.find(person => person.id === row.pm_employee_id)?.full_name ?? 'PM Unit belum ditunjuk') + ' · ' + status
   if ('requires_am_approval' in row) return (row.requires_am_approval ? 'Kategori Admin' : 'Kategori Non-Admin') + ' · ' + status
@@ -91,6 +92,7 @@ function MasterDialog({ kind, data, row, close, saved }: { kind: Master; data: D
   async function save(form: FormData) {
     const name = formValue(form, 'name')
     const is_active = form.has('active')
+    const category = formValue(form, 'category')
     const payloads = {
       business_units: { name, is_active, pm_employee_id: formValue(form, 'pm') || null },
       job_titles: { name, is_active, requires_am_approval: form.has('requires-am') },
@@ -99,7 +101,7 @@ function MasterDialog({ kind, data, row, close, saved }: { kind: Master; data: D
         role: formValue(form, 'role'), assigned_am_id: formValue(form, 'am') || null,
         business_unit_id: formValue(form, 'unit'), job_title_id: formValue(form, 'job'),
       },
-      holidays: { name, holiday_date: formValue(form, 'date'), is_joint_leave: form.has('joint') },
+      holidays: { name, holiday_date: formValue(form, 'date'), is_joint_leave: category === 'joint', is_observance: category === 'observance' },
     }
     const payload: Record<string, string | boolean | null> = payloads[kind]
     if (row && kind === "employees") delete payload.email
@@ -140,8 +142,12 @@ function MasterDialog({ kind, data, row, close, saved }: { kind: Master; data: D
         </SelectField>
       </>}
       {kind === 'holidays' ? <>
-        <FormInput label="Tanggal libur" name="date" type="date" defaultValue={holiday?.holiday_date} required />
-        <CheckField name="joint" label="Cuti bersama" defaultChecked={holiday?.is_joint_leave} />
+        <FormInput label="Tanggal" name="date" type="date" defaultValue={holiday?.holiday_date} required />
+        <SelectField label="Jenis hari" name="category" required
+          defaultValue={holiday ? holidayCategory(holiday.is_joint_leave, holiday.is_observance) : ''}>
+          <option value="" disabled>Pilih jenis hari</option>
+          {Object.entries(holidayLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </SelectField>
       </> : <CheckField name="active" label="Aktif" defaultChecked={row && 'is_active' in row ? row.is_active : true} />}
     </SaveForm>
   </Modal>

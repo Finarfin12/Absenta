@@ -66,6 +66,7 @@ Uji SQL memakai PGlite dalam memori. Isi `$env:ABSENTA_PG_BIN` dengan path folde
 | `supabase/migrations/0003_absenta_leave_calendar.sql` | Ubah pengajuan menunggu, RPC pratinjau dan saldo, kebijakan lampiran privat, serta revisi kalender Realtime |
 | `supabase/migrations/0004_absenta_approvals_hr.sql` | Antrean, delegasi, ambil alih, pencatatan cuti manual, ringkasan eksekutif, dan laporan HR |
 | `supabase/migrations/0006_absenta_super_admin.sql` | Hak Admin Aplikasi Utama, flag privat, dan pengelolaan pembatalan |
+| `supabase/migrations/0008_absenta_observances.sql` | Hari peringatan non-libur di kalender dan perhitungan hari kerja |
 | `supabase/functions/public-balance-check/index.ts` | Cek saldo publik, login ID karyawan, dan pemulihan kata sandi |
 | `supabase/seed.sql` | Satu baris pengaturan perusahaan dengan mode Paralel, OTP saldo publik aktif, dan kuota 12 hari |
 | `_legacy_prototype` | Arsip prototipe awal |
@@ -81,3 +82,5 @@ Fase 2 membutuhkan migrasi `0003_absenta_leave_calendar.sql` pada database Supab
 [Hasil Uji Fase 1](docs/Hasil-Uji-Fase-1.md) · [Hasil Uji Fase 2](docs/Hasil-Uji-Fase-2.md) ? [Laporan uji Fase 3](docs/Hasil-Uji-Fase-3.md)
 
 [Hasil Uji Fase 4](docs/Hasil-Uji-Fase-4.md)
+
+Terapkan migrasi 0008 sebelum menggunakan kalender yang diperbarui. Di Administrasi > Kalender Libur, HR dan Superadmin bisa memilih libur nasional, cuti bersama, atau hari peringatan. Hari peringatan tampil di Kalender Realtime dan tetap dihitung sebagai hari kerja jika jatuh pada Senin hingga Jumat.

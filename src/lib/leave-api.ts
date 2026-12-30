@@ -34,7 +34,7 @@ export type CalendarLeave = {
   status: 'pending' | 'approved'
 }
 export type CalendarData = {
-  holidays: { date: string; name: string; joint: boolean }[]
+  holidays: { date: string; name: string; joint: boolean; is_observance: boolean }[]
   leaves: CalendarLeave[]
 }
 export type LeaveDates = { p_start: string; p_end: string; p_duration: Duration }

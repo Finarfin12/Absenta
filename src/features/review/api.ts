@@ -26,7 +26,7 @@ export type Worker = Person & {
   employee_code: string; email: string; role: EmployeeRole; business_unit_id: string; job_title_id: string
   assigned_am_id: string | null; is_active: boolean
 }
-export type Holiday = { id: string; holiday_date: string; name: string; is_joint_leave: boolean }
+export type Holiday = { id: string; holiday_date: string; name: string; is_joint_leave: boolean; is_observance: boolean }
 export type Delegation = Person & { start_date: string; end_date: string; note: string | null; active_now: boolean; eligible: boolean }
 
 type Result<T> = { data: T | null; error: { code?: string; message: string } | null }
@@ -62,4 +62,4 @@ export const listJobs = (signal: AbortSignal) =>
 export const listWorkers = (signal: AbortSignal) =>
   listMaster<Worker>('employees', 'id,employee_code,full_name,email,role,business_unit_id,job_title_id,assigned_am_id,is_active', 'full_name', signal)
 export const listHolidays = (signal: AbortSignal) =>
-  listMaster<Holiday>('holidays', 'id,holiday_date,name,is_joint_leave', 'holiday_date', signal)
+  listMaster<Holiday>('holidays', 'id,holiday_date,name,is_joint_leave,is_observance', 'holiday_date', signal)

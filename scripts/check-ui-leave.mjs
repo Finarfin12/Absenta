@@ -12,7 +12,9 @@ const unit = 'Unit Operasional'
 const coworker = { name: 'Dewi Prasetya', unit, start: monday, end: monday, status: 'approved', duration: 'half_day_morning' }
 const socketFilter = { event: 'UPDATE', schema: 'public', table: 'leave_calendar_revision' }
 
-export function mockLeaveService() {
+export function mockLeaveService(holidays = new Map([['new-year', {
+  holiday_date: holiday, name: 'Tahun Baru', is_joint_leave: false, is_observance: false,
+}]])) {
   let serial = 0
   let revision = 0
   const sockets = new Map()
@@ -55,6 +57,17 @@ export function mockLeaveService() {
     })
   }
 
+  function workdays(start, end, duration) {
+    const allocation = {}
+    for (let value = new Date(start + 'T00:00:00Z'); value.toISOString().slice(0,10) <= end; value.setUTCDate(value.getUTCDate()+1)) {
+      const date = value.toISOString().slice(0,10)
+      if ([0,6].includes(value.getUTCDay()) || [...holidays.values()].some(day => day.holiday_date === date && !day.is_observance)) continue
+      const year = value.getUTCFullYear()
+      allocation[year] = (allocation[year] ?? 0) + (duration === 'full_day' ? 1 : 0.5)
+    }
+    return allocation
+  }
+
   function route({ pathname, url, body, send, person, request, route }) {
     const actor = person[0] === 'ADMIN' ? adminId : staffId
     const own = [...requests.values()].filter(row => row.employee_id === actor)
@@ -71,16 +84,12 @@ export function mockLeaveService() {
       }
       if (body.p_scope === 'mine') events = events.filter(row => row.mine)
       return send({ leaves: events.filter(row => row.start <= body.p_end && row.end >= body.p_start),
-        holidays: body.p_start <= holiday && body.p_end >= holiday ? [{ date: holiday, name: 'Tahun Baru', joint: false }] : [] })
+        holidays: [...holidays.values()].filter(day => body.p_start <= day.holiday_date && body.p_end >= day.holiday_date)
+          .map(day => ({ date: day.holiday_date, name: day.name, joint: day.is_joint_leave, is_observance: day.is_observance })) })
     }
     if (pathname.endsWith('/fn_preview_leave')) {
       const { p_start: start, p_end: end, p_duration: duration, p_request: id } = body
-      const allocation = {}
-      for (let value = new Date(start + 'T00:00:00Z'); value.toISOString().slice(0,10) <= end; value.setUTCDate(value.getUTCDate()+1)) {
-        if ([0,6].includes(value.getUTCDay()) || value.toISOString().slice(0,10) === holiday) continue
-        const year = value.getUTCFullYear()
-        allocation[year] = (allocation[year] ?? 0) + (duration === 'full_day' ? 1 : 0.5)
-      }
+      const allocation = workdays(start, end, duration)
       const years = Object.entries(allocation).map(([year, days]) => ({ year: Number(year), days,
         available: available(Number(year)) + (requests.get(id)?.allocation?.[year] ?? 0) }))
       if (!years.length) return send({ code: '22023', message: 'Pilih rentang dengan minimal satu hari kerja.' }, 400)
@@ -91,9 +100,9 @@ export function mockLeaveService() {
       if (body.p_attachment_path) assert.ok(uploads.has(body.p_attachment_path))
       const old = requests.get(body.p_request)
       const id = old?.id ?? '81000000-0000-4000-8000-' + String(++serial).padStart(12,'0')
-      const days = body.p_duration === 'full_day' ? 3 : 0.5
+      const allocation = workdays(body.p_start, body.p_end, body.p_duration)
+      const days = Object.values(allocation).reduce((total, count) => total + count, 0)
       const executive = ['hr','gm'].includes(person[1])
-      const allocation = body.p_start === first ? {2026:1,2027:2} : {[Number(body.p_start.slice(0,4))]:days}
       requests.set(id, {
         id, employee_id: actor, full_name: 'TEST-ABS-' + person[0], request_code: 'CT-TEST-' + serial, start_date: body.p_start, end_date: body.p_end,
         duration_type: body.p_duration, working_days: days, reason: body.p_reason, attachment_path: body.p_attachment_path, cancel_reason: null,
@@ -142,7 +151,7 @@ export function mockLeaveService() {
   }
 
   return {
-    route, routeSocket, requests, uploads, calls,
+    route, routeSocket, requests, uploads, calls, broadcast,
     disconnect(employee) {
       blocked.add(employee)
       for (const [ws, socket] of sockets) if (socket.employee === employee) {

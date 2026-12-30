@@ -8,6 +8,7 @@ import { PGlite } from '@electric-sql/pglite'
 import pg from 'pg'
 import { checkApprovals } from './check-sql-approvals.mjs'
 import { checkNotifications } from './check-sql-notifications.mjs'
+import { checkObservances } from './check-sql-observances.mjs'
 import { checkMcp } from './check-sql-mcp.mjs'
 import { checkSuperAdmin } from './check-sql-super-admin.mjs'
 
@@ -121,11 +122,12 @@ try {
   await exec(readSql('../supabase/migrations/0005_absenta_notifications_push.sql'))
   await exec(readSql('../supabase/migrations/0006_absenta_super_admin.sql'))
   await exec(readSql('../supabase/migrations/0007_absenta_mcp.sql'))
+  await exec(readSql('../supabase/migrations/0008_absenta_observances.sql'))
   await exec(readSql('../supabase/seed.sql'))
   await exec(readSql('../supabase/seed.sql'))
   assert.equal(await scalar(conn, "select count(*)::int as value from pg_tables where schemaname='public' and rowsecurity"), 14)
   assert.equal(await scalar(conn, "select approval_mode || '/' || require_otp_public_balance::text || '/' || default_annual_quota as value from public.app_settings"), 'parallel/true/12.0')
-  pass('Seven migrations, 14 RLS tables, seed idempotence')
+  pass('Eight migrations, 14 RLS tables, seed idempotence')
   if (pgBin) {
     const publication = await conn.query("select tablename from pg_publication_tables where pubname='supabase_realtime' order by 1")
     assert.deepEqual(publication.rows, [{ tablename: 'leave_calendar_revision' }, { tablename: 'notifications' }])
@@ -378,6 +380,7 @@ try {
   await conn.query('update public.employees set is_super_admin=true where id=$1', [people.admin.id])
   try {
     await checkMcp({ conn, asAuth, scalar, people, date, decide, approval, pass })
+    await checkObservances({ conn, asAuth, scalar, people, pass })
   } finally {
     await conn.query('update public.employees set is_super_admin=false where id=$1', [people.admin.id])
   }
