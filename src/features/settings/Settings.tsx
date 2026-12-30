@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Bell, ChevronLeft, Copy, Download, KeyRound, Laptop, LockKeyhole, LogOut, Monitor, Plug, RefreshCw, SlidersHorizontal, Smartphone } from 'lucide-react'
 import { Badge, Button, Card, InputField, Modal, ThemeToggle } from '../../components/ui'
+import { Megaphone } from 'lucide-react'
 import type { Theme } from '../../app/theme'
 import { canManageAdministration, supabase, supabaseUrl, type Preferences, type Profile } from '../../lib/account'
 import { buildLocalStdioMcpConfig, buildRemoteHttpMcpConfig, getMcpEndpointUrl } from '../../lib/mcpConfig'
@@ -163,14 +164,17 @@ function AppSettings({ notify }: { notify: (message: string) => void }) {
   </Section>
 }
 
-function UpdateSection({ initialUpdate, onUpdateFound }: {
+function UpdateSection({ initialUpdate, onUpdateFound, canBroadcast }: {
   initialUpdate: UpdateInfo | null
   onUpdateFound: (info: UpdateInfo | null) => void
+  canBroadcast: boolean
 }) {
   const [update, setUpdate] = useState<UpdateInfo | null>(initialUpdate)
   const [checking, setChecking] = useState(false)
   const [installing, setInstalling] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
+  const [broadcasting, setBroadcasting] = useState(false)
+  const [broadcastStatus, setBroadcastStatus] = useState('')
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
 
@@ -204,6 +208,41 @@ function UpdateSection({ initialUpdate, onUpdateFound }: {
     }
   }
 
+  async function handleBroadcastRelease() {
+    if (!supabase || broadcasting) return
+    setBroadcasting(true)
+    setBroadcastStatus('')
+    setError('')
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke<{
+        sent?: number
+        eligible?: number
+        push_sent?: number
+        push_eligible?: number
+      }>('broadcast-release-push', {
+        body: {
+          version: update?.version ?? APP_VERSION,
+          notes: update?.notes ?? '',
+        },
+      })
+      if (invokeError) {
+        setError('Pengumuman pembaruan belum bisa dikirim. Coba lagi.')
+        return
+      }
+      const sent = data?.push_sent ?? data?.sent ?? 0
+      const eligible = data?.push_eligible ?? data?.eligible
+      setBroadcastStatus(
+        typeof eligible === 'number'
+          ? `Pengumuman pembaruan terkirim ke ${sent} dari ${eligible} perangkat HP Android.`
+          : `Pengumuman pembaruan terkirim ke ${sent} perangkat HP Android.`,
+      )
+    } catch {
+      setError('Pengumuman pembaruan belum bisa dikirim. Periksa koneksi dan coba lagi.')
+    } finally {
+      setBroadcasting(false)
+    }
+  }
+
   return <Section id="updates" title="Versi & Pembaruan" icon={<RefreshCw size={19} />}>
     <div className="settings-row">
       <span><strong>Absenta v{APP_VERSION}</strong>{update && <> <Badge tone="success">v{update.version} tersedia</Badge></>}</span>
@@ -212,6 +251,7 @@ function UpdateSection({ initialUpdate, onUpdateFound }: {
       </Button>
     </div>
     {status && <p role="status">{status}</p>}
+    {broadcastStatus && <p className="announcement-status" role="status">{broadcastStatus}</p>}
     {error && <p className="field-error" role="alert">{error}</p>}
     {update && <div className="account-form">
       {update.notes && <p>{update.notes}</p>}
@@ -227,6 +267,13 @@ function UpdateSection({ initialUpdate, onUpdateFound }: {
           </Button>
         ) : null}
       </div>
+    </div>}
+    {canBroadcast && <div className="settings-row">
+      <span><strong>Siarkan rilis ke Android</strong></span>
+      <Button variant="secondary" disabled={broadcasting} onClick={() => void handleBroadcastRelease()}>
+        <Megaphone size={16} aria-hidden="true" />
+        {broadcasting ? 'Mengirim…' : 'Kirim pengumuman pembaruan'}
+      </Button>
     </div>}
   </Section>
 }
@@ -388,7 +435,7 @@ export function Settings({ theme, setTheme, profile, device, signOut, notify, on
         <Section id="appearance" title="Tampilan" icon={<Monitor size={19} />}>
           <ThemeToggle value={theme} onChange={setTheme} />
         </Section>
-        <UpdateSection initialUpdate={updateInfo} onUpdateFound={onUpdateFound} />
+        <UpdateSection initialUpdate={updateInfo} onUpdateFound={onUpdateFound} canBroadcast={!!profile && canManageAdministration(profile)} />
         {profile && device && <>
           <div className="settings-grid">
             <Section id="security" title="Keamanan" icon={<LockKeyhole size={19} />}>

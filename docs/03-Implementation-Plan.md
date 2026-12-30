@@ -195,3 +195,26 @@ Setiap fase di bawah berdiri sendiri, memiliki kriteria lulus jelas, dan **didel
    - Tampilkan lencana kontras tinggi **`Menunggu > 48 jam`** untuk item antrean persetujuan yang berumur lebih dari 48 jam sejak dibuat.
 5. **Naikkan versi ke `0.1.3`** di `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, dan `src-tauri/Cargo.lock`.
 6. **Verifikasi `T-19`:** Unit test Vitest untuk `dailySummary.ts` (cuti hari ini, libur terdekat melewati `is_observance`, filter unit/nama kalender, dan deteksi `> 48 jam`), `tsc --noEmit`, `npm run build`, semua tes Vitest, dan `cargo check --offline`.
+
+---
+
+## Fase 6.4 · Pengumuman Libur (HR/GM), Broadcast Rilis, Pratinjau Cuti & Ekspor `.ics` (`v0.1.5`)
+**Status saat ini:** Disiapkan untuk implementasi setelah rilis `v0.1.4` terbit  
+**Tujuan:** Menambahkan kanal pengumuman jadwal libur internal perusahaan (masuk Pusat Notifikasi + Push FCM Android), tombol broadcast rilis untuk Admin, pratinjau saldo & bentrok tim di form cuti, dan ekspor kalender `.ics`.
+
+**Tugas utama:**
+1. **Edge Function `supabase/functions/broadcast-announcement/index.ts`** (+ pendaftaran di `supabase/config.toml` `verify_jwt = false`):
+   - Validasi JWT caller: hanya izinkan `role === 'hr' || role === 'gm' || is_super_admin === true` (401/403 untuk lainnya).
+   - Validasi input `{ title: string (3..120), body: string (5..500), business_unit_id?: string | null }`.
+   - Ambil seluruh karyawan aktif (difilter `business_unit_id` bila diisi), masukkan ke `public.notifications` (`type: 'holiday_announcement'`, `title`, `body`), dan kirim Push FCM Android ke `user_devices` (`platform = 'android'`) milik karyawan target.
+   - Kembalikan `{ notified_employees, push_eligible, push_sent, push_failed }`.
+2. **UI Panel `Kirim Pengumuman Libur`** (di Administrasi Kalender Libur + dapat diakses GM dari halaman Kalender/Persetujuan):
+   - Form tenang: `Judul *`, `Pesan *`, `Tujuan` (`Semua karyawan` atau pilihan Bisnis Unit), tombol `Kirim pengumuman`, indikator loading, dan ringkasan hasil kirim.
+3. **UI Tombol `Kirim pengumuman pembaruan`** di **Pengaturan → Versi & Pembaruan** (khusus HR & Admin Aplikasi Utama):
+   - Memanggil `broadcast-release-push` dengan `{ version, notes }` versi terbaru yang terdeteksi (atau versi aplikasi saat ini) dan menampilkan ringkasan jumlah perangkat Android terkirim.
+4. **Pratinjau Sisa Saldo & Bentrok Tim di Form Ajukan Cuti (`LeavePages.tsx` + helper murni `src/lib/leavePreview.ts`):**
+   - Tampilkan kotak pratinjau otomatis saat tanggal valid dipilih: hari kerja terpotong, proyeksi sisa saldo, dan daftar nama rekan se-unit yang juga cuti di rentang tanggal tersebut (tanpa alasan).
+5. **Ekspor Kalender `.ics` (`src/lib/calendarIcs.ts` + `Calendar.tsx` + `src-tauri/src/lib.rs` tambah MIME `text/calendar` untuk `.ics`):**
+   - Tombol **`Ekspor kalender (.ics)`** di halaman Kalender mengunduh jadwal Libur Nasional, Cuti Bersama, dan cuti disetujui milik pengguna.
+6. **Naikkan versi ke `0.1.5`** di `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, dan `src-tauri/Cargo.lock`.
+7. **Verifikasi `T-20`:** Unit test Vitest untuk `leavePreview.ts` dan `calendarIcs.ts`, `tsc --noEmit`, `npm run build`, semua tes Vitest, dan `cargo check --offline`.

@@ -172,6 +172,12 @@ MCP Absenta memakai `@modelcontextprotocol/sdk` dalam **2 transport** dengan kon
 - **Filter & Pencarian Kalender:** Penyaringan sisi klien atas hasil `fn_leave_calendar` berdasarkan `business_unit_name` dan pencocokan substring nama karyawan (case-insensitive) tanpa menambah query berulang ke database.
 - **Lencana SLA Persetujuan (`> 48 jam`):** Helper murni `isPendingOverdue(createdAtIso, nowMs, thresholdHours = 48)` yang dipakai di daftar antrean persetujuan `PM`/`AM`/`HR`/`GM`.
 
+### J. Pengumuman Libur, Broadcast Rilis, Pratinjau Cuti & Ekspor `.ics` (`v0.1.5`)
+- **Edge Function `broadcast-announcement`:** Memverifikasi JWT pemanggil adalah `role = 'hr'`, `role = 'gm'`, atau `is_super_admin = true`; menerima `{ title, body, business_unit_id? }`, menyisipkan baris notifikasi `type = 'holiday_announcement'` ke `public.notifications` untuk seluruh karyawan aktif (atau khusus `business_unit_id`) sehingga muncul di **Pusat Notifikasi** + Windows Toast, sekaligus mengirim **Push FCM Android** ke `user_devices` terkait.
+- **Tombol Broadcast Rilis (`broadcast-release-push`):** Memanggil Edge Function `broadcast-release-push` (sudah aktif di Supabase 5) memakai JWT HR/Admin Aplikasi Utama untuk menyiarkan Push FCM versi terbaru.
+- **Pratinjau Ajukan Cuti:** Menghitung hari kerja & proyeksi saldo secara lokal (memakai daftar `holidays` & saldo aktif yang sudah dimuat) dan mencocokkan bentrok rekan se-unit dari `fn_leave_calendar` (hanya nama, tanpa alasan).
+- **Ekspor Kalender `.ics`:** Helper murni `buildCalendarIcs(events)` menghasilkan berkas RFC 5545 (`BEGIN:VCALENDAR` / `VEVENT` all-day) dan menyimpannya melalui helper unduhan lintas platform (`Windows` & `Android`).
+
 ---
 
 ## 5. Manajemen Ruang Disk & Build Lokal

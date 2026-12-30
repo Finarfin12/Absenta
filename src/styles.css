@@ -473,7 +473,25 @@ a.notification-item:hover, button.notification-item:hover { background: var(--su
   border-color: #7F1D1D;
 }
 
+.announcement-card { padding: 20px; margin-top: 14px; display: grid; gap: 12px; }
+.announcement-header { display: flex; align-items: center; gap: 8px; color: var(--accent-ink); }
+.announcement-header h2 { font-size: 16px; color: var(--ink); margin: 0; }
+.announcement-status { font-size: 14px; color: var(--success); font-weight: 600; }
+
+.leave-preview-box {
+  display: grid; gap: 10px; padding: 14px 16px;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface-alt);
+}
+.leave-preview-conflict {
+  padding: 10px 12px; border-radius: var(--radius);
+  border: 1px solid var(--warning); background: var(--surface);
+  color: var(--ink); font-size: 14px;
+}
+.leave-preview-conflict strong { color: var(--warning); }
+
 @media (max-width: 600px) {
   .daily-summary-card { padding: 14px; }
   .daily-summary-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .announcement-card { padding: 16px; }
 }

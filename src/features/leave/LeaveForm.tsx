@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, Card, InputField } from '../../components/ui'
 import { leaveDateErrors, type Duration } from '../../lib/leave'
 import { LeaveError, previewLeave, saveLeave, type LeaveDates, type LeaveRequest, type Preview } from '../../lib/leave-api'
+import { summarizeLeavePreview } from '../../lib/leavePreview'
 import { formatDays, TextArea, today } from './shared'
 
 type FieldErrors = Partial<Record<'start' | 'end' | 'reason' | 'attachment' | 'balance' | 'submit', string>>
@@ -27,9 +28,10 @@ export function LeaveForm({ employee, request }: { employee: string; request?: L
   const dates: LeaveDates = { p_start: start, p_end: last, p_duration: duration }
   const key = start + '/' + last + '/' + duration
   const current = key === preview?.key ? preview : undefined
-  const years = current?.data?.years ?? []
-  const insufficient = years.some(year => year.available < year.days)
-  const workingDays = years.reduce((sum, year) => sum + year.days, 0)
+  const previewSummary = current?.data ? summarizeLeavePreview(current.data) : undefined
+  const years = previewSummary?.projections ?? []
+  const insufficient = previewSummary?.insufficient ?? false
+  const workingDays = previewSummary?.totalDays ?? 0
 
   useEffect(() => {
     if (!validDates) return
@@ -138,17 +140,17 @@ export function LeaveForm({ employee, request }: { employee: string; request?: L
       <Card className="leave-form-card leave-summary" aria-labelledby="leave-summary-title">
         <h2 id="leave-summary-title">Ringkasan pengajuan</h2>
         <div aria-live="polite">
-          {current?.data ? <>
+          {previewSummary ? <div className="leave-preview-box">
             <dl className="leave-summary-totals">
-              <div><dt>Hari kerja</dt><dd>{formatDays(workingDays)}</dd></div>
-              {years.map(year => <div key={year.year}><dt>Estimasi sisa saldo{years.length > 1 ? ' ' + year.year : ''}</dt>
-                <dd>{formatDays(year.available - year.days)}</dd></div>)}
+              <div><dt>Hari kerja terpotong</dt><dd>{formatDays(workingDays)}</dd></div>
+              {years.map(year => <div key={year.year}><dt>Sisa saldo setelah disetujui{years.length > 1 ? ' ' + year.year : ''}</dt>
+                <dd>{formatDays(year.projectedRemaining)}</dd></div>)}
             </dl>
-            {current.data.conflicts.length > 0 && <div className="leave-conflict">
-              <strong>Jadwal beririsan</strong>
-              <p>Rekan se-unit yang cuti pada rentang ini: {current.data.conflicts.join(', ')}.</p>
+            {previewSummary.conflictNames.length > 0 && <div className="leave-preview-conflict">
+              <strong>Rekan satu unit sedang cuti</strong>
+              <p>{previewSummary.conflictNames.join(', ')}.</p>
             </div>}
-          </> : <p>{current?.error ? 'Ringkasan belum tersedia.' : validDates ? 'Menghitung hari kerja…' : 'Pilih tanggal untuk menghitung hari kerja dan saldo.'}</p>}
+          </div> : <p>{current?.error ? 'Ringkasan belum tersedia.' : validDates ? 'Menghitung hari kerja…' : 'Pilih tanggal untuk menghitung hari kerja dan saldo.'}</p>}
         </div>
         {errors.balance && <p className="field-error" tabIndex={-1} data-form-error>{errors.balance}</p>}
         {errors.submit && <p className="field-error" role="alert" tabIndex={-1} data-form-error>{errors.submit}</p>}

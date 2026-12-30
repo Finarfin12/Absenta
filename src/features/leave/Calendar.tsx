@@ -1,11 +1,14 @@
 import { useEffect, useId, useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Info, Plus, Radio, Search } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Download, Info, Plus, Radio, Search } from 'lucide-react'
 import { Badge, Button, Card } from '../../components/ui'
 import { roleLabel, supabase } from '../../lib/account'
+import { buildCalendarIcs, calendarDataToIcsEvents } from '../../lib/calendarIcs'
 import { filterCalendarEntries } from '../../lib/dailySummary'
 import { holidayCategory, holidayLabels } from '../../lib/holiday'
 import { calendarDays, type EmployeeRole } from '../../lib/leave'
 import { fetchCalendar, type CalendarData, type CalendarLeave, type Scope } from '../../lib/leave-api'
+import { HolidayAnnouncementPanel } from '../notifications/HolidayAnnouncementPanel'
+import { downloadBlob } from '../review/download'
 import { dateValue, toDate, today } from './shared'
 
 const monthFormat = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -39,6 +42,8 @@ export function Calendar({ role }: { role: EmployeeRole }) {
   const [connection, setConnection] = useState<'connecting' | 'live' | 'offline'>('connecting')
   const [result, setResult] = useState<{ key: string; data: CalendarData }>()
   const [loadError, setLoadError] = useState(false)
+  const [exportBusy, setExportBusy] = useState(false)
+  const [exportMessage, setExportMessage] = useState('')
   const days = calendarDays(month)
   const start = days[0]
   const end = days[41]
@@ -111,11 +116,35 @@ export function Calendar({ role }: { role: EmployeeRole }) {
     : rawData
   const { holiday, category, leaves } = eventDays(data, selected)
 
+  async function handleExportIcs() {
+    if (!rawData || exportBusy) return
+    setExportBusy(true)
+    setExportMessage('')
+    try {
+      const events = calendarDataToIcsEvents(rawData)
+      const ics = buildCalendarIcs(events)
+      const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' })
+      await downloadBlob(blob, `absenta-kalender-${month.slice(0, 7)}.ics`)
+      setExportMessage(`Berhasil mengekspor ${events.length} agenda kalender.`)
+    } catch {
+      setExportMessage('Kalender belum bisa diekspor. Coba lagi.')
+    } finally {
+      setExportBusy(false)
+    }
+  }
+
   return <>
     <div className="leave-heading">
       <div><h1>Beranda {roleLabel[role]}</h1><p>Kalender cuti, libur, dan peringatan</p></div>
-      <a className="button button-primary" href="#/ajukan-cuti"><Plus size={18} aria-hidden="true" />Ajukan cuti</a>
+      <div className="form-actions">
+        <Button variant="secondary" disabled={!rawData || exportBusy} onClick={() => void handleExportIcs()}>
+          <Download size={17} aria-hidden="true" />
+          {exportBusy ? 'Mengekspor…' : 'Ekspor kalender (.ics)'}
+        </Button>
+        <a className="button button-primary" href="#/ajukan-cuti"><Plus size={18} aria-hidden="true" />Ajukan cuti</a>
+      </div>
     </div>
+    {exportMessage && <p className="announcement-status" role="status">{exportMessage}</p>}
     {(connection === 'offline' || loadError) && <div className="leave-banner" role="alert">
       <p>{connection === 'offline' ? 'Koneksi realtime terputus. Jadwal mungkin belum terbaru.' : 'Kalender belum bisa dimuat.'}</p>
       <Button variant="secondary" onClick={() => setReconnect(value => value + 1)}>Muat ulang</Button>
@@ -193,5 +222,6 @@ export function Calendar({ role }: { role: EmployeeRole }) {
         </div>
       </Card>
     </div>
+    {role === 'gm' && <HolidayAnnouncementPanel />}
   </>
 }

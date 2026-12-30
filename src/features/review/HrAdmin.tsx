@@ -7,6 +7,7 @@ import type { LedgerEntry } from '../../lib/leave-api'
 import { durationLabels, formatDay, formatDays, formatTime, LoadState, today, useLoad } from '../leave/shared'
 import { listHolidays, listJobs, listUnits, listWorkers, read, rpc, type Holiday, type Job, type Unit, type Worker } from './api'
 import { CheckField, formValue, FormInput, FormTextArea, SaveForm, SelectField, useMutation } from './fields'
+import { HolidayAnnouncementPanel } from '../notifications/HolidayAnnouncementPanel'
 
 const masters = {
   business_units: 'Bisnis Unit / Departemen', job_titles: 'Jabatan', employees: 'Karyawan', holidays: 'Kalender Libur',
@@ -62,7 +63,8 @@ function MasterSection({ kind, data, canManageAdmin, saved }: { kind: Master; da
       setSyncBusy(false)
     }
   }
-  return <Card className="review-card">
+  return <>
+    <Card className="review-card">
     <div className="review-line"><h2>{title}</h2><Button onClick={() => setEditing('new')}>Tambah</Button></div>
     {kind === 'holidays' && canManageAdmin && <div className="review-sync-bar">
       <label htmlFor="holiday-sync-year" className="review-sync-label">Tahun</label>
@@ -100,7 +102,14 @@ function MasterSection({ kind, data, canManageAdmin, saved }: { kind: Master; da
         }}>Hapus entri kalender</Button>
       </div>
     </Modal>}
-  </Card>
+    </Card>
+    {kind === 'holidays' && canManageAdmin && (
+      <HolidayAnnouncementPanel
+        units={data.units.filter(unit => unit.is_active).map(unit => ({ id: unit.id, name: unit.name }))}
+        onSent={saved}
+      />
+    )}
+  </>
 }
 
 function masterDetail(row: MasterRow, data: Data) {

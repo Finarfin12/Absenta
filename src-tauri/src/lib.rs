@@ -16,6 +16,7 @@ async fn save_android_download(
         Some((_, "xlsx")) => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         Some((_, "csv")) => "text/csv",
         Some((_, "pdf")) => "application/pdf",
+        Some((_, "ics")) => "text/calendar",
         Some((_, "png")) => "image/png",
         Some((_, "jpg")) => "image/jpeg",
         _ => return Err("Unsupported file type".into()),

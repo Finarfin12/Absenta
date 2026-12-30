@@ -122,6 +122,10 @@ Mohon konfirmasi sebelum delegasi kode dimulai (jika disetujui sebagaimana adany
 - **AC-9.8:** Di detail pengajuan cuti yang berstatus **`Disetujui`** (`approved`), karyawan pemilik pengajuan (serta HR/Admin) dapat menekan tombol **`Unduh bukti cuti`** untuk mengunduh PDF bukti persetujuan resmi berisi identitas karyawan, tanggal/durasi cuti, status, dan jejak nama penyetuju beserta waktu keputusan.
 - **AC-9.9:** Di **Kalender Realtime**, tersedia filter **Bisnis Unit** dan kolom **pencarian nama karyawan** untuk menyaring tampilan jadwal cuti secara instan tanpa mempengaruhi keamanan privasi.
 - **AC-9.10:** Di **Antrean Persetujuan** (`PM`, `AM`, `HR`, `GM`), pengajuan menunggu yang usianya melebihi **48 jam** sejak diajukan menampilkan lencana penanda **`Menunggu > 48 jam`** agar tidak terlewat.
+- **AC-9.11:** Khusus **HR**, **GM**, dan **Admin Aplikasi Utama**, tersedia panel **`Kirim Pengumuman Libur`** (target `Semua karyawan` atau per `Bisnis Unit`) yang mengirim pengumuman jadwal libur/cuti bersama internal perusahaan sekaligus ke **Pusat Notifikasi** dan **Push Notifikasi FCM Android**.
+- **AC-9.12:** Khusus **HR** dan **Admin Aplikasi Utama**, di menu **Pengaturan → Versi & Pembaruan** tersedia tombol **`Kirim pengumuman pembaruan`** yang memicu `broadcast-release-push` untuk mengirim Push Notifikasi FCM rilis terbaru ke seluruh perangkat Android terdaftar.
+- **AC-9.13:** Di formulir **Ajukan Cuti**, sebelum karyawan menekan `Kirim`, tampil pratinjau langsung jumlah hari kerja yang terpotong, proyeksi sisa saldo cuti, serta peringatan lembut jika ada rekan di Bisnis Unit yang sama sedang cuti di rentang tanggal tersebut.
+- **AC-9.14:** Di halaman **Kalender Realtime**, tersedia tombol **`Ekspor kalender (.ics)`** untuk mengunduh jadwal Libur Nasional, Cuti Bersama, serta cuti disetujui milik pengguna sebagai file iCalendar `.ics` standar.
 
 ---
 
