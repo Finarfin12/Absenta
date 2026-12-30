@@ -55,13 +55,34 @@ function allowTestDelivery(request: Request, employeeCode: string, email: string
     /^TEST-ABS-[A-Z0-9-]+$/.test(employeeCode) && /^test-abs-[a-z0-9-]+@example\.test$/.test(email)
 }
 
+function parseSender(raw: string): { name: string; email: string } {
+  const match = /^\s*(.+?)\s*<([^<>\s]+@[^<>\s]+)>\s*$/.exec(raw)
+  if (match) return { name: match[1].replace(/^["']|["']$/g, '').trim() || 'Absenta', email: match[2].trim() }
+  return { name: 'Absenta', email: raw.trim() }
+}
+
 async function deliver(email: string, subject: string, message: string) {
-  const apiKey = Deno.env.get('RESEND_API_KEY')
-  const from = Deno.env.get('ABSENTA_MAIL_FROM')
-  if (!apiKey || !from || /@[^@]+\.(?:test|invalid)$/i.test(email)) throw new RequestError('delivery_unavailable', 503)
+  const from = Deno.env.get('ABSENTA_MAIL_FROM')?.trim()
+  if (!from || /@[^@]+\.(?:test|invalid)$/i.test(email)) throw new RequestError('delivery_unavailable', 503)
+
+  const brevoKey = Deno.env.get('BREVO_API_KEY')?.trim()
+  if (brevoKey) {
+    const sender = parseSender(from)
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': brevoKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ sender, to: [{ email }], subject, textContent: message }),
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!response.ok) throw new RequestError('delivery_unavailable', 503)
+    return
+  }
+
+  const resendKey = Deno.env.get('RESEND_API_KEY')?.trim()
+  if (!resendKey) throw new RequestError('delivery_unavailable', 503)
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+    headers: { Authorization: 'Bearer ' + resendKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from, to: [email], subject, text: message }),
     signal: AbortSignal.timeout(8000),
   })
