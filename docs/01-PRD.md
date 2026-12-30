@@ -115,6 +115,7 @@ Mohon konfirmasi sebelum delegasi kode dimulai (jika disetujui sebagaimana adany
 - **AC-9.1:** Setelah login, tombol saldo di Beranda mengarah langsung ke `Riwayat saldo` (`#/riwayat-saldo`), dan pengguna yang sudah masuk serta membuka `#/` otomatis diarahkan ke `#/beranda` (tidak terlempar ke form Cek Sisa Cuti publik).
 - **AC-9.2:** **Windows Desktop** memakai `tauri-plugin-updater` yang memeriksa `latest.json` dari **GitHub Releases** secara berkala/saat dibuka serta menyediakan tombol `Periksa pembaruan` di **Pengaturan**, dengan verifikasi tanda tangan kriptografi sebelum memasang dan restart otomatis.
 - **AC-9.3:** **Android** memakai pemeriksa versi in-app terhadap `latest.json` dari **GitHub Releases** yang menampilkan banner & tombol `Unduh pembaruan` menuju aset `.apk` rilis terbaru (dan tetap tampil di **Pengaturan** dengan nomor versi saat ini).
+- **AC-9.4:** Di **Administrasi → Kalender Libur**, HR dan Admin Aplikasi Utama dapat menekan tombol **`Sinkronkan libur nasional`** untuk memilih tahun (mis. `2026`–`2030`) dan menarik daftar Libur Nasional, Cuti Bersama, serta Hari Peringatan resmi Indonesia secara otomatis ke tabel `holidays` (mode `upsert` aman tanpa menghapus entri khusus perusahaan, disertai ringkasan jumlah ditambah/diperbarui/tidak berubah).
 
 ---
 

@@ -144,3 +144,20 @@ Setiap fase di bawah berdiri sendiri, memiliki kriteria lulus jelas, dan **didel
 
 **Kriteria lulus Fase 6:**
 - Uji `T-16`: tombol saldo di Beranda & redirect `#/` saat login berjalan mulus; logika semver/updater (termasuk mock respons `latest.json` ada update, sudah terbaru, URL tidak aman ditolak, dan error jaringan tidak memblokir app) lulus Vitest, typecheck, `npm run build`, `cargo check`, dan Playwright Desktop/Android (Terang & Gelap).
+
+---
+
+## Fase 6.1 · Sinkronisasi Otomatis Libur Nasional (`v0.1.1`)
+**Status saat ini:** Disiapkan untuk implementasi  
+**Tujuan:** Menyediakan tombol **`Sinkronkan libur nasional`** di **Administrasi → Kalender Libur** agar HR / Admin Aplikasi Utama tidak perlu menginput manual tanggal libur tiap ganti tahun, sekaligus menjaga `public.holidays` tetap menjadi sumber kebenaran tunggal perhitungan cuti.
+
+**Tugas utama:**
+1. **Supabase Edge Function `supabase/functions/sync-holidays/index.ts`** (+ helper parser iCal & klasifikasi yang bisa di-unit test):
+   - Validasi JWT caller via Supabase Auth + verifikasi profil pemanggil adalah `role = 'hr'` atau `is_super_admin = true` (401 jika tidak login, 403 jika Staf/PM/AM/GM non-admin).
+   - Validasi input `{ year: number (2024..2035), dry_run?: boolean }`.
+   - Ambil data dari Google Calendar Public iCal Indonesia (`id.indonesian#holiday@group.v.calendar.google.com`) dengan fallback ke Nager.Date `ID`, klasifikasikan `is_joint_leave` (Cuti Bersama) dan `is_observance` (Hari Peringatan Non-Libur, tidak pernah keduanya `true`).
+   - Bandingkan terhadap baris `public.holidays` yang sudah ada untuk tahun tersebut; bila `dry_run` adalah `false`, lakukan `upsert` aman tanpa menghapus entri custom perusahaan, lalu kembalikan `{ year, source, total_fetched, inserted, updated, unchanged }`.
+2. **UI Administrasi → Kalender Libur (`src/features/hr/HrAdmin.tsx` & `src/lib/holidaySync.ts`):**
+   - Tambahkan kontrol pemilihan tahun + tombol **`Sinkronkan libur nasional`** di panel Kalender Libur (hanya muncul untuk HR & Admin Aplikasi Utama), dengan indikator loading, pesan ringkasan hasil sinkronisasi, dan refresh daftar kalender otomatis.
+   - Naikkan versi aplikasi di `package.json`, `src-tauri/tauri.conf.json`, dan `src-tauri/Cargo.toml` ke `0.1.1` untuk uji rilis Auto-Update `v0.1.0` → `v0.1.1`.
+3. **Verifikasi `T-17`:** Unit test parser iCal & klasifikasi (`Libur Nasional` / `Cuti Bersama` / `Hari Peringatan`) + fallback + guard peran, typecheck, `npm run build`, Vitest, dan `cargo check`.

@@ -155,6 +155,13 @@ MCP Absenta memakai `@modelcontextprotocol/sdk` dalam **2 transport** dengan kon
 - **Android (In-App Version Checker):** Membandingkan versi aplikasi saat ini dengan `version` di `latest.json` (plus field `android_apk_url` atau URL aset `.apk` rilis terbaru); bila lebih baru, menampilkan banner tenang & tombol `Unduh pembaruan` yang membuka tautan unduhan `.apk` aman (HTTPS khusus host GitHub Releases).
 - **Keamanan Signing Key:** Private key signing updater Tauri **tidak pernah** dimasukkan ke repositori Git; hanya **public key** yang dipasang di `tauri.conf.json`, sedangkan private key disimpan aman di mesin lokal / GitHub Actions Secrets (`TAURI_SIGNING_PRIVATE_KEY`).
 
+### G. Sinkronisasi Otomatis Libur Nasional (`sync-holidays` Edge Function)
+- **Alasan Server-Side:** Penarikan kalender publik dilakukan dari **Supabase Edge Function** `sync-holidays` (bukan langsung dari klien) agar bebas kendala CORS/CSP, konsisten di Windows/Android/Web, dan hanya dapat dipanggil oleh pengguna berwenang (**HR** atau **Admin Aplikasi Utama** berdasarkan JWT + pemeriksaan peran di database).
+- **Sumber Data & Fallback:**
+  1. **Primer:** Google Calendar Public iCal Indonesia (`https://calendar.google.com/calendar/ical/id.indonesian%23holiday%40group.v.calendar.google.com/public/basic.ics`) — membedakan *Libur Nasional*, *Cuti Bersama*, dan *Hari Peringatan* (`is_observance = true` bila deskripsi menandai *Observance* / non-libur resmi).
+  2. **Fallback:** Nager.Date API (`https://date.nager.at/api/v3/PublicHolidays/{year}/ID`) bila feed iCal tidak terjangkau.
+- **Aturan Merge Aman (`Upsert`):** Hanya menambahkan atau memperbarui tanggal untuk tahun yang diminta (`holiday_date` di tahun `year`), **tidak pernah menghapus** libur internal/custom perusahaan yang sudah dibuat HR. Mengembalikan ringkasan `{ year, source, total_fetched, inserted, updated, unchanged, items }`. Mendukung `dry_run: true` (pratinjau) dan `dry_run: false` (terapkan).
+
 ---
 
 ## 5. Manajemen Ruang Disk & Build Lokal

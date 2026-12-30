@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Card, Modal } from '../../components/ui'
 import { roleLabel, supabase } from '../../lib/account'
 import { holidayCategory, holidayLabels } from '../../lib/holiday'
+import { defaultSyncYear, formatSyncSummary, SYNC_YEAR_OPTIONS, syncNationalHolidays } from '../../lib/holidaySync'
 import type { LedgerEntry } from '../../lib/leave-api'
 import { durationLabels, formatDay, formatDays, formatTime, LoadState, today, useLoad } from '../leave/shared'
 import { listHolidays, listJobs, listUnits, listWorkers, read, rpc, type Holiday, type Job, type Unit, type Worker } from './api'
@@ -15,7 +16,7 @@ type MasterRow = Unit | Job | Worker | Holiday
 type Section = Master | 'manual' | 'balance'
 type Data = { units: Unit[]; jobs: Job[]; workers: Worker[]; holidays: Holiday[] }
 
-export function HrAdmin() {
+export function HrAdmin({ canManageAdmin }: { canManageAdmin: boolean }) {
   const [section, setSection] = useState<Section>('business_units')
   const [notice, setNotice] = useState('')
   const { data, error, reload } = useLoad('hr-admin-data', async signal => {
@@ -32,21 +33,48 @@ export function HrAdmin() {
     </nav>
     {notice && <p className="review-notice" role="status">{notice}</p>}
     {!data ? <LoadState error={error} reload={reload} /> : isMaster
-      ? <MasterSection key={section} kind={section as Master} data={data} saved={message => { setNotice(message); reload() }} />
+      ? <MasterSection key={section} kind={section as Master} data={data} canManageAdmin={canManageAdmin} saved={message => { setNotice(message); reload() }} />
       : <BalanceTools key={section} data={data} manual={section === 'manual'} notify={setNotice} />}
   </>
 }
 
-function MasterSection({ kind, data, saved }: { kind: Master; data: Data; saved: (notice: string) => void }) {
+function MasterSection({ kind, data, canManageAdmin, saved }: { kind: Master; data: Data; canManageAdmin: boolean; saved: (notice: string) => void }) {
   const [editing, setEditing] = useState<MasterRow | 'new' | null>(null)
   const [deleting, setDeleting] = useState<Holiday | null>(null)
   const [search, setSearch] = useState('')
+  const [syncYear, setSyncYear] = useState(() => defaultSyncYear())
+  const [syncBusy, setSyncBusy] = useState(false)
+  const [syncError, setSyncError] = useState('')
   const mutation = useMutation()
   const rows = { business_units: data.units, job_titles: data.jobs, employees: data.workers, holidays: data.holidays }[kind]
     .filter(row => ('full_name' in row ? row.full_name + ' ' + row.employee_code : row.name).toLowerCase().includes(search.trim().toLowerCase()))
   const title = masters[kind]
+  async function handleSyncHolidays() {
+    if (syncBusy) return
+    setSyncBusy(true)
+    setSyncError('')
+    try {
+      const result = await syncNationalHolidays(syncYear)
+      saved(`Sinkronisasi ${result.year} selesai: ${formatSyncSummary(result)}.`)
+    } catch (failure) {
+      setSyncError(failure instanceof Error ? failure.message : 'Sinkronisasi libur nasional belum berhasil.')
+    } finally {
+      setSyncBusy(false)
+    }
+  }
   return <Card className="review-card">
     <div className="review-line"><h2>{title}</h2><Button onClick={() => setEditing('new')}>Tambah</Button></div>
+    {kind === 'holidays' && canManageAdmin && <div className="review-sync-bar">
+      <label htmlFor="holiday-sync-year" className="review-sync-label">Tahun</label>
+      <select id="holiday-sync-year" className="review-sync-select" value={syncYear} disabled={syncBusy}
+        onChange={event => setSyncYear(Number(event.target.value))}>
+        {SYNC_YEAR_OPTIONS.map(option => <option key={option} value={option}>{option}</option>)}
+      </select>
+      <Button variant="secondary" disabled={syncBusy} onClick={handleSyncHolidays}>
+        {syncBusy ? 'Menyinkronkan…' : 'Sinkronkan libur nasional'}
+      </Button>
+      {syncError && <p className="field-error review-sync-error" role="alert">{syncError}</p>}
+    </div>}
     {kind === 'employees' && <FormInput label="Cari karyawan" type="search" value={search} onChange={e => setSearch(e.target.value)} />}
     {rows.length === 0 ? <p>Belum ada data yang cocok.</p> : <ul className="review-master-list">
       {rows.map(row => <li key={row.id}>

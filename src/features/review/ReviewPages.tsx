@@ -11,7 +11,7 @@ export function ReviewPages({ page, role, canManageAdmin, requestId }: {
     <LeaveNav page={page} role={role} canManageAdmin={canManageAdmin} />
     {!canOpenReview(page, role, canManageAdmin) ? <div className="leave-heading">
       <h1>Akses terbatas</h1><p>Akun Anda tidak memiliki akses ke halaman ini.</p>
-    </div> : page === 'admin' ? <HrAdmin /> : page === 'reports' ? <HrReport /> :
+    </div> : page === 'admin' ? <HrAdmin canManageAdmin={canManageAdmin} /> : page === 'reports' ? <HrReport /> :
       <ReviewQueue key={page + requestId} role={role} canManageAdmin={canManageAdmin} requestId={requestId} cancellations={page === 'cancellations'} />}
   </main>
 }
