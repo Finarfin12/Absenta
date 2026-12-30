@@ -18,3 +18,4 @@
 /src-tauri/gen/android/app/tauri.properties
 /src-tauri/gen/android/tauri.settings.gradle
 /src-tauri/gen/android/app/src/main/jniLibs/
+/mcp-server/dist/

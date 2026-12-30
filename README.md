@@ -6,6 +6,8 @@ Phase 3 adds reviewer queues and decisions, HR master data and balance operation
 
 Migration `0006_absenta_super_admin.sql` grants active app administrators access to master data, cancellation management, leave records and balances, reports, and app settings. A trusted database administrator or `service_role` assigns `employees.is_super_admin`. The employee's role, title, business unit, and regular leave approval chain still come from their personnel record. The authenticated app reads the current account's flag via `fn_my_super_admin()`. Employee API queries use explicit columns. Employee codes can use any unique format, such as `KON-001` or `OPS-001`.
 
+Phase 5 adds the Absenta MCP with seven tools for reading leave data and managing your own leave. The same contract is available over Streamable HTTP and local stdio. See the [MCP guide](mcp-server/README.md) for setup and OAuth requirements.
+
 ## Run locally
 
 ```powershell

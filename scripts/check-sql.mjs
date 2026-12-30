@@ -8,6 +8,7 @@ import { PGlite } from '@electric-sql/pglite'
 import pg from 'pg'
 import { checkApprovals } from './check-sql-approvals.mjs'
 import { checkNotifications } from './check-sql-notifications.mjs'
+import { checkMcp } from './check-sql-mcp.mjs'
 import { checkSuperAdmin } from './check-sql-super-admin.mjs'
 
 const pgBin = process.env.ABSENTA_PG_BIN
@@ -119,11 +120,12 @@ try {
   await exec(readSql('../supabase/migrations/0004_absenta_approvals_hr.sql'))
   await exec(readSql('../supabase/migrations/0005_absenta_notifications_push.sql'))
   await exec(readSql('../supabase/migrations/0006_absenta_super_admin.sql'))
+  await exec(readSql('../supabase/migrations/0007_absenta_mcp.sql'))
   await exec(readSql('../supabase/seed.sql'))
   await exec(readSql('../supabase/seed.sql'))
   assert.equal(await scalar(conn, "select count(*)::int as value from pg_tables where schemaname='public' and rowsecurity"), 14)
   assert.equal(await scalar(conn, "select approval_mode || '/' || require_otp_public_balance::text || '/' || default_annual_quota as value from public.app_settings"), 'parallel/true/12.0')
-  pass('Six migrations, 14 RLS tables, seed idempotence')
+  pass('Seven migrations, 14 RLS tables, seed idempotence')
   if (pgBin) {
     const publication = await conn.query("select tablename from pg_publication_tables where pubname='supabase_realtime' order by 1")
     assert.deepEqual(publication.rows, [{ tablename: 'leave_calendar_revision' }, { tablename: 'notifications' }])
@@ -372,6 +374,13 @@ try {
   await asAuth(conn,people.hr,c => c.query("update public.app_settings set approval_mode='parallel'"))
   await checkApprovals({ conn, db, asAuth, scalar, people, year, date, job, submit, decide, approval, cancel, pass })
   await checkSuperAdmin({ conn, asAuth, scalar, people, year, date, unit, job, submit, decide, approval, cancel, pass })
+
+  await conn.query('update public.employees set is_super_admin=true where id=$1', [people.admin.id])
+  try {
+    await checkMcp({ conn, asAuth, scalar, people, date, decide, approval, pass })
+  } finally {
+    await conn.query('update public.employees set is_super_admin=false where id=$1', [people.admin.id])
+  }
 
   assert.equal(await scalar(conn,`select bool_and(absenta_private.balance(total.employee_id,total.year)=total.delta) as value from
     (select employee_id,year,sum(delta_days) as delta from public.leave_balance_ledger group by 1,2) total`),true)

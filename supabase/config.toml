@@ -5,3 +5,7 @@ verify_jwt = false
 
 [functions.send-push-fcm]
 verify_jwt = false
+
+[functions.absenta-mcp]
+verify_jwt = false
+import_map = "./functions/absenta-mcp/deno.json"
