@@ -152,7 +152,7 @@ MCP Absenta memakai `@modelcontextprotocol/sdk` dalam **2 transport** dengan kon
 ### F. Distribusi & Auto-Update Lintas Platform (GitHub Releases)
 - Sumber rilis tunggal: **GitHub Releases** (`Finarfin12/Absenta`, aset `latest.json` beserta installer Windows NSIS + signature `.sig` dan `.apk` Android).
 - **Windows (`tauri-plugin-updater` + `tauri-plugin-process`):** Memeriksa `latest.json` saat aplikasi dibuka (non-blocking, gagal jaringan ditelan halus) dan saat user menekan `Periksa pembaruan` di menu Pengaturan; memverifikasi tanda tangan publik Tauri sebelum mengunduh, memasang, dan melakukan `relaunch`.
-- **Android (In-App Version Checker):** Membandingkan versi aplikasi saat ini dengan `version` di `latest.json` (plus field `android_apk_url` atau URL aset `.apk` rilis terbaru); bila lebih baru, menampilkan banner tenang & tombol `Unduh pembaruan` yang membuka tautan unduhan `.apk` aman (HTTPS khusus host GitHub Releases).
+- **Android (In-App Version Checker):** Membandingkan versi aplikasi saat ini dengan `version` di `latest.json` (lewat proxy CORS `app-update` di Supabase 5, plus field `android_apk_url`); bila lebih baru, menampilkan banner tenang & tombol `Unduh pembaruan` yang membuka tautan unduhan `.apk` aman (HTTPS khusus host GitHub Releases) via `tauri-plugin-opener` (`openUrl`) agar langsung ditangani browser/pemasang Android.
 - **Keamanan Signing Key:** Private key signing updater Tauri **tidak pernah** dimasukkan ke repositori Git; hanya **public key** yang dipasang di `tauri.conf.json`, sedangkan private key disimpan aman di mesin lokal / GitHub Actions Secrets (`TAURI_SIGNING_PRIVATE_KEY`).
 
 ### G. Sinkronisasi Otomatis Libur Nasional (`sync-holidays` Edge Function)

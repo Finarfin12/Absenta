@@ -1,7 +1,8 @@
 import { useState, type MouseEvent } from 'react'
-import { Bell, ChevronLeft } from 'lucide-react'
+import { Bell, ChevronLeft, Download } from 'lucide-react'
 import { Button, Card } from '../../components/ui'
 import { supabase } from '../../lib/account'
+import { openUpdateDownloadUrl, type UpdateInfo } from '../../lib/updater'
 import { notificationRoute } from './routes'
 import type { Notification } from './useNotifications'
 
@@ -16,7 +17,7 @@ export function NotificationBell({ unread, current }: { unread: number; current:
   </a>
 }
 
-export function NotificationCenter({ rows, unread, unreadOnly, setUnreadOnly, loadMore, more, error, refresh }: {
+export function NotificationCenter({ rows, unread, unreadOnly, setUnreadOnly, loadMore, more, error, refresh, updateInfo, updateUnread, onMarkUpdateRead }: {
   rows: Notification[] | undefined
   unread: number
   unreadOnly: boolean
@@ -25,12 +26,18 @@ export function NotificationCenter({ rows, unread, unreadOnly, setUnreadOnly, lo
   more: boolean
   error: boolean
   refresh: () => void
+  updateInfo?: UpdateInfo | null
+  updateUnread?: boolean
+  onMarkUpdateRead?: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
+  const showUpdateItem = !!updateInfo && (!unreadOnly || !!updateUnread)
+  const totalUnread = unread + (updateUnread ? 1 : 0)
 
   async function mark(id?: string) {
-    if (!supabase) return false
+    if (!id && updateUnread) onMarkUpdateRead?.()
+    if (!supabase || (!id && !unread)) return true
     setBusy(true)
     setActionError('')
     const { error } = id
@@ -43,6 +50,29 @@ export function NotificationCenter({ rows, unread, unreadOnly, setUnreadOnly, lo
     }
     refresh()
     return true
+  }
+
+  async function handleUpdateAction() {
+    if (!updateInfo) return
+    onMarkUpdateRead?.()
+    setActionError('')
+    if (updateInfo.mode === 'desktop' && updateInfo.install) {
+      setBusy(true)
+      try {
+        await updateInfo.install()
+      } catch {
+        setActionError('Pembaruan gagal dipasang. Coba lagi nanti.')
+        setBusy(false)
+      }
+      return
+    }
+    if (updateInfo.downloadUrl) {
+      try {
+        await openUpdateDownloadUrl(updateInfo.downloadUrl)
+      } catch {
+        setActionError('Tautan unduhan belum bisa dibuka.')
+      }
+    }
   }
 
   async function open(event: MouseEvent, row: Notification, route: string | null) {
@@ -64,20 +94,35 @@ export function NotificationCenter({ rows, unread, unreadOnly, setUnreadOnly, lo
           <Button variant="secondary" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>Semua</Button>
           <Button variant="secondary" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>Belum dibaca</Button>
         </div>
-        <Button variant="secondary" disabled={!unread || busy} onClick={() => void mark()}>Tandai semua dibaca</Button>
+        <Button variant="secondary" disabled={!totalUnread || busy} onClick={() => void mark()}>Tandai semua dibaca</Button>
       </div>
       {actionError && <p role="alert" className="field-error">{actionError}</p>}
       {error && <div className="notification-state">
         <p role="alert">Notifikasi belum bisa dimuat.</p><Button variant="secondary" onClick={refresh}>Coba lagi</Button>
       </div>}
-      {!rows && !error && <p className="notification-state" role="status">Memuat notifikasi...</p>}
-      {rows?.length === 0 && <div className="notification-state">
+      {!rows && !error && !showUpdateItem && <p className="notification-state" role="status">Memuat notifikasi...</p>}
+      {rows?.length === 0 && !showUpdateItem && <div className="notification-state">
         <Bell size={24} aria-hidden="true" />
         <strong>{unreadOnly ? 'Semua sudah dibaca' : 'Belum ada notifikasi'}</strong>
         {!unreadOnly && <p>Pembaruan pengajuan cuti akan muncul di sini.</p>}
       </div>}
-      {!!rows?.length && <ul className="notification-list">
-        {rows.map(row => {
+      {(showUpdateItem || !!rows?.length) && <ul className="notification-list">
+        {showUpdateItem && updateInfo && <li key={`app-update-${updateInfo.version}`}>
+          <div className="notification-item">
+            <span className="notification-row-heading">
+              <strong>Pembaruan Absenta v{updateInfo.version} tersedia</strong>
+              {updateUnread && <small>Belum dibaca</small>}
+            </span>
+            <span>{updateInfo.notes || 'Versi terbaru Absenta siap dipasang.'}</span>
+            <div className="form-actions">
+              <Button disabled={busy} onClick={() => void handleUpdateAction()}>
+                <Download size={16} aria-hidden="true" />
+                {updateInfo.mode === 'desktop' ? (busy ? 'Memasang…' : 'Perbarui & mulai ulang') : 'Unduh pembaruan'}
+              </Button>
+            </div>
+          </div>
+        </li>}
+        {(rows ?? []).map(row => {
           const route = notificationRoute(row.reference_request_id, row.type)
           const content = <>
             <span className="notification-row-heading"><strong>{row.title}</strong>{!row.is_read && <small>Belum dibaca</small>}</span>

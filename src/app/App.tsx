@@ -10,7 +10,7 @@ import { Profile } from '../features/profile/Profile'
 import type { LeavePage } from '../features/leave/LeavePages'
 import { Button, Card, Toast } from '../components/ui'
 import { canManageAdministration, loadProfile, registerDevice, supabase, type Preferences, type Profile as Employee } from '../lib/account'
-import { checkForAppUpdate, type UpdateInfo } from '../lib/updater'
+import { checkForAppUpdate, openUpdateDownloadUrl, type UpdateInfo } from '../lib/updater'
 
 import { NotificationBell, NotificationCenter } from '../features/notifications/NotificationCenter'
 import { useNativeNotifications } from '../features/notifications/native'
@@ -83,6 +83,15 @@ export function App() {
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
   const [updateDismissed, setUpdateDismissed] = useState(false)
   const [updateBusy, setUpdateBusy] = useState(false)
+  const [updateReadVersion, setUpdateReadVersion] = useState<string>(() => {
+    try { return window.localStorage.getItem('absenta:update-read-version') ?? '' } catch { return '' }
+  })
+  const hasUnreadUpdate = !!updateInfo && updateReadVersion !== updateInfo.version
+  function markUpdateRead() {
+    if (!updateInfo) return
+    setUpdateReadVersion(updateInfo.version)
+    try { window.localStorage.setItem('absenta:update-read-version', updateInfo.version) } catch { /* ignore */ }
+  }
 
   useEffect(() => {
     let active = true
@@ -213,7 +222,7 @@ export function App() {
       <div className="header-inner">
         <a className="brand" href={account ? '#/beranda' : '#/'} aria-label="Absenta, Beranda"><BrandMark /><span>Absenta</span></a>
         <nav aria-label="Navigasi utama">
-          {account && <NotificationBell current={page === 'notifications'} unread={preferences?.inapp === false ? 0 : notifications.unread} />}
+          {account && <NotificationBell current={page === 'notifications'} unread={(preferences?.inapp === false ? 0 : notifications.unread) + (hasUnreadUpdate ? 1 : 0)} />}
           <a className="button button-settings" href="#/pengaturan" aria-label="Pengaturan"
             aria-current={page === 'settings' ? 'page' : undefined}>
             <SettingsIcon size={19} aria-hidden="true" /><span>Pengaturan</span>
@@ -233,7 +242,9 @@ export function App() {
             try { await updateInfo.install!() } catch { setToast('Pembaruan gagal dipasang. Coba lagi.'); setUpdateBusy(false) }
           }}>{updateBusy ? 'Memasang…' : 'Perbarui & mulai ulang'}</Button>
         ) : updateInfo.downloadUrl ? (
-          <a className="button button-primary" href={updateInfo.downloadUrl} target="_blank" rel="noreferrer">Unduh pembaruan</a>
+          <Button onClick={() => void openUpdateDownloadUrl(updateInfo.downloadUrl!).catch(() => setToast('Tautan unduhan belum bisa dibuka.'))}>
+            Unduh pembaruan
+          </Button>
         ) : null}
         <Button variant="secondary" disabled={updateBusy} onClick={() => setUpdateDismissed(true)}>Nanti</Button>
       </div>
@@ -254,7 +265,8 @@ export function App() {
       rows={notifications.rows?.slice(0, notificationLimit)} unread={notifications.unread} unreadOnly={unreadOnly}
       setUnreadOnly={value => { setUnreadOnly(value); setNotificationLimit(pageSize) }}
       loadMore={() => setNotificationLimit(value => value + pageSize)}
-      more={(notifications.rows?.length ?? 0) > notificationLimit} error={notifications.error} refresh={notifications.refresh} />}
+      more={(notifications.rows?.length ?? 0) > notificationLimit} error={notifications.error} refresh={notifications.refresh}
+      updateInfo={updateInfo} updateUnread={hasUnreadUpdate} onMarkUpdateRead={markUpdateRead} />}
     {page === 'profile' && account && <Profile employee={account.profile} />}
     {isLeavePage(page) && account && <Suspense fallback={<main id="main" className="leave-shell" tabIndex={-1}>
       <h1>{title}</h1><p role="status">Memuat halaman…</p>

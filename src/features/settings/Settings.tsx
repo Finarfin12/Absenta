@@ -4,7 +4,7 @@ import { Badge, Button, Card, InputField, Modal, ThemeToggle } from '../../compo
 import type { Theme } from '../../app/theme'
 import { canManageAdministration, supabase, supabaseUrl, type Preferences, type Profile } from '../../lib/account'
 import { buildLocalStdioMcpConfig, buildRemoteHttpMcpConfig, getMcpEndpointUrl } from '../../lib/mcpConfig'
-import { APP_VERSION, checkForAppUpdate, type UpdateInfo } from '../../lib/updater'
+import { APP_VERSION, checkForAppUpdate, openUpdateDownloadUrl, type UpdateInfo } from '../../lib/updater'
 import { emailError } from '../../lib/validation'
 import { PasswordForm } from '../auth/Auth'
 
@@ -222,9 +222,9 @@ function UpdateSection({ initialUpdate, onUpdateFound }: {
             {installing ? (progress !== null ? `Mengunduh ${progress}%…` : 'Memasang…') : 'Perbarui & mulai ulang'}
           </Button>
         ) : update.downloadUrl ? (
-          <a className="button button-primary" href={update.downloadUrl} target="_blank" rel="noreferrer">
+          <Button onClick={() => void openUpdateDownloadUrl(update.downloadUrl!).catch(() => setError('Tautan unduhan belum bisa dibuka.'))}>
             <Download size={17} aria-hidden="true" />Unduh pembaruan
-          </a>
+          </Button>
         ) : null}
       </div>
     </div>}

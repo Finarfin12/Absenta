@@ -63,6 +63,18 @@ export function isTrustedReleaseUrl(rawUrl: string | undefined): boolean {
   }
 }
 
+export async function openUpdateDownloadUrl(url: string): Promise<void> {
+  if (!isTrustedReleaseUrl(url)) {
+    throw new Error('Tautan pembaruan tidak tepercaya.')
+  }
+  if (isTauriRuntime()) {
+    const { openUrl } = await import('@tauri-apps/plugin-opener')
+    await openUrl(url)
+    return
+  }
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+
 export function parseAndroidUpdateManifest(manifest: UpdateManifest, currentVersion = APP_VERSION): UpdateInfo | null {
   const version = manifest.version?.trim()
   if (!version || compareSemver(version, currentVersion) <= 0) return null
