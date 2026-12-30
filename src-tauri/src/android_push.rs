@@ -34,8 +34,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
 }
 
 #[tauri::command]
-pub async fn android_push_token<R: Runtime>(
-    bridge: State<'_, AndroidPush<R>>,
+pub async fn android_push_token(
+    bridge: State<'_, AndroidPush<tauri::Wry>>,
 ) -> Result<Option<String>, String> {
     bridge
         .0
@@ -46,8 +46,8 @@ pub async fn android_push_token<R: Runtime>(
 }
 
 #[tauri::command]
-pub async fn take_android_notification<R: Runtime>(
-    bridge: State<'_, AndroidPush<R>>,
+pub async fn take_android_notification(
+    bridge: State<'_, AndroidPush<tauri::Wry>>,
 ) -> Result<Option<AndroidTarget>, String> {
     bridge
         .0

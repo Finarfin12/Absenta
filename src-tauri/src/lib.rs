@@ -26,7 +26,7 @@ async fn save_android_download(
 
     let fs = app.android_fs_async();
     if let Some(file) = fs
-        .file_picker()
+        .picker()
         .save_file(None, &filename, Some(mime), false)
         .await
         .map_err(|error| error.to_string())?
