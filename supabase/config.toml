@@ -1,0 +1,4 @@
+project_id = "absenta"
+
+[functions.public-balance-check]
+verify_jwt = false

@@ -1,0 +1,249 @@
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import path from 'node:path'
+import { chromium, expect } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+import { preview } from 'vite'
+
+const output = path.resolve(process.argv[2] ?? '.qa/screenshots')
+await mkdir(output, { recursive: true })
+const server = await preview({ preview: { host: '127.0.0.1', port: 14320, strictPort: true } })
+const origin = 'http://127.0.0.1:14320/'
+const browser = await chromium.launch()
+const people = [
+  ['STAFF', 'staff', false, ['PM Unit', 'HR', 'GM']],
+  ['ADMIN', 'staff', true, ['AM', 'PM Unit', 'HR', 'GM']],
+  ['AM', 'am', false, ['PM Unit', 'HR', 'GM']],
+  ['PM', 'pm', false, ['HR', 'GM']],
+  ['HR', 'hr', false, []],
+  ['GM', 'gm', false, []],
+]
+const dimensions = [['desktop', 1440, 900], ['android', 390, 844]]
+const prefs = { inapp: true, windows: true, android: true }
+const balance = { quota: 12, used: 2, pending: 1, available: 9 }
+const passwordBefore = 'test-password-before'
+const passwordAfter = 'test-password-after'
+
+async function mock(context, platform) {
+  let person = people[0]
+  let password = passwordBefore
+  let devices = [
+    { id: 'device-current', platform, device_name: platform === 'android' ? 'Android' : 'Desktop', last_active_at: '2026-12-30T08:20:00Z' },
+    { id: 'device-other', platform: 'windows', device_name: 'Desktop kantor', last_active_at: '2026-12-29T03:18:00Z' },
+  ]
+  let preferences = { ...prefs }
+  let settings = { approval_mode: 'parallel', require_otp_public_balance: true, default_annual_quota: 12, updated_at: '2026-12-30T08:12:00Z' }
+  const userId = '20000000-0000-4000-8000-000000000001'
+  const user = () => ({ id: userId, aud: 'authenticated', role: 'authenticated', email: 'test-abs-staff@example.test', app_metadata: {}, user_metadata: {}, identities: [] })
+  const tokens = () => {
+    const encoded = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+    return {
+      access_token: encoded({ alg: 'HS256', typ: 'JWT' }) + '.' + encoded({ sub: userId, exp: Math.floor(Date.now() / 1000) + 3600 }) + '.dGVzdA',
+      refresh_token: 'mock-refresh-token', token_type: 'bearer', expires_in: 3600, user: user(),
+    }
+  }
+  await context.route('https://*.supabase.co/**', async route => {
+    const request = route.request()
+    const pathname = new URL(request.url()).pathname
+    const body = request.postDataJSON()
+    const send = (json, status = 200) => route.fulfill({ status, json, headers: { 'Access-Control-Allow-Origin': '*' } })
+    if (pathname === '/functions/v1/public-balance-check') {
+      switch (body.action) {
+        case 'start':
+          if (body.name !== 'TEST-ABS-STAFF' || body.employeeCode !== 'TEST-ABS-STAFF') return send({ error: 'identity_invalid' }, 400)
+          return send(settings.require_otp_public_balance ? { challenge: 'mock-challenge' } : { balance })
+        case 'verify':
+          return body.code === '123456' ? send({ balance }) : send({ error: 'code_invalid' }, 400)
+        case 'recover': return send({ sent: true })
+        case 'login': {
+          if (body.employeeCode === 'TEST-ABS-INACTIVE') return send({ error: 'inactive' }, 403)
+          const employee = people.find(([code]) => 'TEST-ABS-' + code === body.employeeCode)
+          if (!employee || body.password !== password) return send({ error: 'credentials_invalid' }, 401)
+          person = employee
+          return send({ session: tokens() })
+        }
+      }
+    }
+    if (pathname === '/auth/v1/user') {
+      if (request.method() === 'PUT' && body.password) {
+        if (body.current_password && body.current_password !== password) {
+          return send({ code: 'invalid_credentials', msg: 'Invalid credentials' }, 400)
+        }
+        password = body.password
+      }
+      return send({ user: user() })
+    }
+    if (pathname === '/auth/v1/verify') return body.token === '123456'
+      ? send(tokens()) : send({ code: 'otp_expired', msg: 'Invalid OTP' }, 403)
+    if (pathname === '/auth/v1/logout') return send(null)
+    if (pathname === '/rest/v1/employees') {
+      return send([{
+        id: '10000000-0000-4000-8000-000000000001', full_name: 'TEST-ABS-' + person[0], employee_code: 'TEST-ABS-' + person[0],
+        role: person[1], notification_preferences: preferences, job_titles: { name: person[2] ? 'Administrasi' : 'Operasional', requires_am_approval: person[2] },
+        business_units: { name: 'TEST-Unit Operasional' },
+      }])
+    }
+    if (pathname.endsWith('/fn_register_device')) {
+      if (!devices.some(device => device.id === 'device-current')) {
+        devices.unshift({ id: 'device-current', platform, device_name: platform === 'android' ? 'Android' : 'Desktop', last_active_at: '2026-12-30T08:20:00Z' })
+      }
+      return send('device-current')
+    }
+    if (pathname.endsWith('/device_tokens')) return send(devices)
+    if (pathname.endsWith('/fn_revoke_device')) {
+      devices = devices.filter(device => device.id !== body.p_device)
+      return send(true)
+    }
+    if (pathname.endsWith('/fn_set_notifications')) {
+      preferences = { inapp: body.p_inapp, windows: body.p_windows, android: body.p_android }
+      return send(preferences)
+    }
+    if (pathname.endsWith('/app_settings')) {
+      if (body) settings = { ...settings, ...body, updated_at: '2026-12-30T08:30:00Z' }
+      return send(request.method() === 'PATCH' ? [settings] : settings)
+    }
+    throw new Error('Unexpected endpoint ' + pathname)
+  })
+}
+
+async function verifyLayout(page, filename, width, height) {
+  await page.evaluate(() => document.fonts.ready)
+  const findings = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+  assert.deepEqual(findings.violations.map(({ id, nodes }) => ({ id, targets: nodes.map(node => node.target) })), [], filename)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), true, filename + ' overflow')
+  const data = await page.screenshot({ path: path.join(output, filename + '.png'), animations: 'disabled' })
+  assert.equal(data.readUInt32BE(16), width)
+  assert.equal(data.readUInt32BE(20), height)
+}
+
+async function login(page, code, password = passwordBefore) {
+  await page.goto(origin + '#/masuk')
+  await page.getByLabel('ID karyawan').fill('TEST-ABS-' + code)
+  await page.locator('input[name=password]').fill(password)
+  await page.getByRole('button', { name: 'Masuk', exact: true }).click()
+  const role = people.find(([id]) => id === code)[1]
+  await expect(page.getByRole('heading', { name: 'Beranda ' + (role === 'staff' ? 'Staf' : role.toUpperCase()) })).toBeVisible()
+  await page.getByRole('link', { name: 'Lihat profil' }).click()
+  await expect(page.getByRole('heading', { name: 'Identitas' })).toBeVisible()
+}
+
+try {
+  for (const [device, width, height] of dimensions) {
+    for (const theme of ['light', 'dark']) {
+      const context = await browser.newContext({
+        viewport: { width, height }, colorScheme: theme, isMobile: device === 'android', hasTouch: device === 'android',
+        userAgent: device === 'android' ? 'Mozilla/5.0 (Linux; Android 15) Chrome/135.0.0.0 Mobile Safari/537.36' : undefined,
+      })
+      await mock(context, device === 'android' ? 'android' : 'windows')
+      const page = await context.newPage()
+      const errors = []
+      page.on('pageerror', error => errors.push(error.message))
+      const screenshot = name => verifyLayout(page, 'f1-' + device + '-' + name + '-' + theme, width, height)
+
+      await page.goto(origin)
+      await screenshot('beranda')
+      await page.getByRole('button', { name: 'Cek sisa cuti' }).click()
+      await expect(page.locator('.field-error')).toHaveCount(2)
+      await expect(page.getByLabel('Nama lengkap')).toBeFocused()
+      await page.getByLabel('Nama lengkap').fill('TEST-ABS-SALAH')
+      await page.getByLabel('ID karyawan').fill('TEST-ABS-STAFF')
+      await page.getByRole('button', { name: 'Cek sisa cuti' }).click()
+      await expect(page.getByText('Nama lengkap dan ID karyawan tidak cocok.')).toBeVisible()
+      await page.getByLabel('Nama lengkap').fill('TEST-ABS-STAFF')
+      await page.getByRole('button', { name: 'Cek sisa cuti' }).click()
+      await expect(page.getByRole('heading', { name: 'Verifikasi kode' })).toBeVisible()
+      await screenshot('otp')
+      await page.getByLabel('Kode verifikasi').fill('000000')
+      await page.getByRole('button', { name: 'Verifikasi kode' }).click()
+      await expect(page.getByText(/Kode salah, kedaluwarsa/)).toBeVisible()
+      await page.getByLabel('Kode verifikasi').fill('123456')
+      await page.getByRole('button', { name: 'Verifikasi kode' }).click()
+      await expect(page.getByRole('heading', { name: 'Cuti Tahunan' })).toBeVisible()
+      await expect(page.getByText('9 hari')).toBeVisible()
+
+      await page.goto(origin + '#/masuk')
+      await screenshot('masuk')
+      await page.getByLabel('ID karyawan').fill('TEST-ABS-INACTIVE')
+      await page.locator('input[name=password]').fill(passwordBefore)
+      await page.getByRole('button', { name: 'Masuk', exact: true }).click()
+      await expect(page.getByText('Akun Anda nonaktif. Hubungi HR untuk bantuan.')).toBeVisible()
+
+      for (const [code, , , chain] of people) {
+        await login(page, code)
+        await expect(page.locator('.approval-list li')).toHaveText(chain)
+        if (chain.length === 0) await expect(page.getByText('Info & catatan formalitas')).toBeVisible()
+        if (code === 'STAFF') await screenshot('profil')
+        await page.getByRole('link', { name: 'Pengaturan' }).click()
+        await expect(page.getByRole('heading', { name: 'Perangkat Aktif' })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Pengaturan Aplikasi' })).toHaveCount(code === 'HR' ? 1 : 0)
+        if (code === 'HR') {
+          await expect(page.getByLabel('Mode persetujuan')).toHaveValue('parallel')
+          await screenshot('pengaturan')
+          await page.getByLabel('Mode persetujuan').selectOption('sequential')
+          await page.getByRole('switch', { name: 'OTP cek saldo publik' }).uncheck()
+          await page.getByRole('button', { name: 'Simpan pengaturan' }).click()
+          await expect(page.getByText('Pengaturan aplikasi disimpan.')).toBeVisible()
+          await page.getByRole('heading', { name: 'Pengaturan Aplikasi' }).scrollIntoViewIfNeeded()
+          await screenshot('pengaturan-hr')
+          const windowsSwitch = page.getByRole('switch', { name: 'Desktop Windows' })
+          await windowsSwitch.click()
+          await expect(page.getByText('Preferensi notifikasi disimpan.')).toBeVisible()
+          await expect(windowsSwitch).not.toBeChecked()
+        }
+        if (code === 'ADMIN') {
+          await page.getByRole('button', { name: 'Ubah sandi', exact: true }).click()
+          await page.getByLabel('Kata sandi saat ini').fill(passwordBefore)
+          await page.locator('input[name=password]').fill(passwordAfter)
+          await page.getByLabel('Ulangi kata sandi baru').fill(passwordBefore)
+          await page.getByRole('button', { name: 'Simpan kata sandi' }).click()
+          await expect(page.getByText('Ulangi kata sandi yang sama.')).toBeVisible()
+          await page.getByLabel('Ulangi kata sandi baru').fill(passwordAfter)
+          await page.getByRole('button', { name: 'Simpan kata sandi' }).click()
+          await expect(page.getByText('Kata sandi diperbarui.')).toBeVisible()
+          await page.getByRole('button', { name: 'Ubah sandi', exact: true }).click()
+          await page.getByLabel('Kata sandi saat ini').fill(passwordAfter)
+          await page.locator('input[name=password]').fill(passwordBefore)
+          await page.getByLabel('Ulangi kata sandi baru').fill(passwordBefore)
+          await page.getByRole('button', { name: 'Simpan kata sandi' }).click()
+          await expect(page.getByRole('dialog')).toHaveCount(0)
+          await page.locator('.device-row').filter({ hasText: 'Desktop kantor' }).getByRole('button').click()
+          await page.getByRole('dialog').getByRole('button', { name: 'Keluarkan', exact: true }).click()
+          await expect(page.getByText('Desktop kantor')).toHaveCount(0)
+        }
+        await page.getByRole('button', { name: 'Keluar', exact: true }).click()
+        await expect(page.getByRole('heading', { name: 'Cek sisa cuti' })).toBeVisible()
+      }
+
+      await page.getByLabel('Nama lengkap').fill('TEST-ABS-STAFF')
+      await page.getByLabel('ID karyawan').fill('TEST-ABS-STAFF')
+      await page.getByRole('button', { name: 'Cek sisa cuti' }).click()
+      await expect(page.getByRole('heading', { name: 'Cuti Tahunan' })).toBeVisible()
+      await page.goto(origin + '#/lupa-kata-sandi')
+      await page.getByLabel('ID karyawan').fill('TEST-ABS-STAFF')
+      await page.getByLabel('Email terdaftar').fill('test-abs-staff@example.test')
+      await page.getByRole('button', { name: 'Kirim kode' }).click()
+      await page.getByLabel('Kode pemulihan').fill('123456')
+      await page.getByRole('button', { name: 'Verifikasi kode' }).click()
+      await page.locator('input[name=password]').fill(passwordAfter)
+      await page.getByLabel('Ulangi kata sandi baru').fill(passwordAfter)
+      await page.getByRole('button', { name: 'Simpan kata sandi' }).click()
+      await expect(page.getByText('Kata sandi baru tersimpan. Silakan masuk.')).toBeVisible()
+      await login(page, 'STAFF', passwordAfter)
+      await page.goto(origin + '#/pengaturan')
+      await page.getByText('Gelap', { exact: true }).click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      await page.reload()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      await page.getByText('Ikuti sistem', { exact: true }).click()
+      await page.emulateMedia({ colorScheme: 'light' })
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+      assert.deepEqual(errors, [])
+      console.log('PASS ' + device + '/' + theme + ' · T-01, T-02, T-03 mock · axe WCAG AA · no horizontal overflow')
+      await context.close()
+    }
+  }
+  console.log('24 PNG verified in ' + output)
+} finally {
+  await browser.close()
+  await new Promise(resolve => server.httpServer.close(resolve))
+}

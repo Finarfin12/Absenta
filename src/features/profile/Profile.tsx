@@ -1,0 +1,36 @@
+import { GitPullRequest, UserRound } from 'lucide-react'
+import { Card } from '../../components/ui'
+import { roleLabel, type Profile as EmployeeProfile } from '../../lib/account'
+import { buildApprovalChain, type Approver } from '../../lib/leave'
+
+const approverLabels: Record<Approver, string> = { am: 'AM', pm: 'PM Unit', hr: 'HR', gm: 'GM' }
+
+export function Profile({ employee }: { employee: EmployeeProfile }) {
+  const isAdmin = employee.role === 'staff' && !!employee.job_titles?.requires_am_approval
+  const chain = buildApprovalChain(employee.role, isAdmin)
+  const identity = [
+    ['Nama', employee.full_name],
+    ['ID Karyawan', employee.employee_code],
+    ['Jabatan', employee.job_titles?.name ?? 'Belum tercatat'],
+    ['Bisnis Unit / Departemen', employee.business_units?.name ?? 'Belum tercatat'],
+    ['Peran', isAdmin ? 'Staf Admin' : roleLabel[employee.role]],
+  ]
+  return <main id="main" className="settings-shell" tabIndex={-1}>
+    <div className="settings-heading"><h1>Profil</h1></div>
+    <div className="settings-grid">
+      <Card className="settings-card" aria-labelledby="identity-title">
+        <h2 id="identity-title"><span className="section-icon" aria-hidden="true"><UserRound size={19} /></span>Identitas</h2>
+        <dl className="identity-list">
+          {identity.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+      </Card>
+      <Card className="settings-card" aria-labelledby="approvers-title">
+        <h2 id="approvers-title"><span className="section-icon" aria-hidden="true"><GitPullRequest size={19} /></span>Jalur Penyetuju Saya</h2>
+        {chain.isFormality ? <p>Info &amp; catatan formalitas</p> :
+          <ul className="approval-list">{chain.approvers.map(approver => <li key={approver}>
+            {approverLabels[approver]}
+          </li>)}</ul>}
+      </Card>
+    </div>
+  </main>
+}

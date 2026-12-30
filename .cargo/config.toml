@@ -1,0 +1,3 @@
+# Windows build output lives on the designated build drive.
+[build]
+target-dir = "E:/BuildCache/absenta-target"

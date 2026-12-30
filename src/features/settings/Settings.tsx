@@ -1,0 +1,269 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Bell, ChevronLeft, Laptop, LockKeyhole, LogOut, Monitor, SlidersHorizontal, Smartphone } from 'lucide-react'
+import { Badge, Button, Card, InputField, Modal, ThemeToggle } from '../../components/ui'
+import type { Theme } from '../../app/theme'
+import { supabase, type Preferences, type Profile } from '../../lib/account'
+import { emailError } from '../../lib/validation'
+import { PasswordForm } from '../auth/Auth'
+
+function Section({ id, icon, title, children }: { id: string; icon: ReactNode; title: string; children: ReactNode }) {
+  return <Card className="settings-card" aria-labelledby={id}>
+    <h2 id={id}><span className="section-icon" aria-hidden="true">{icon}</span>{title}</h2>
+    {children}
+  </Card>
+}
+
+const channels = [
+  { key: 'inapp', label: 'Dalam aplikasi' },
+  { key: 'windows', label: 'Desktop Windows' },
+  { key: 'android', label: 'Push Android' },
+] as const
+
+type Device = { id: string; platform: string; device_name: string; last_active_at: string }
+const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+
+function DeviceSection({ current, signOut, notify }: {
+  current: string; signOut: () => Promise<void>; notify: (message: string) => void
+}) {
+  const [devices, setDevices] = useState<Device[]>()
+  const [selected, setSelected] = useState<Device>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function load() {
+    setError('')
+    const result = await supabase!.from('device_tokens').select('id,platform,device_name,last_active_at')
+      .eq('is_revoked', false).order('last_active_at', { ascending: false })
+    if (result.error) setError('Daftar perangkat belum bisa dimuat.')
+    else setDevices(result.data)
+  }
+
+  useEffect(() => { void load() }, [])
+
+  async function revoke() {
+    if (!selected) return
+    setBusy(true)
+    setError('')
+    try {
+      const { error } = await supabase!.rpc('fn_revoke_device', { p_device: selected.id })
+      if (error) {
+        setError('Perangkat belum bisa dikeluarkan. Coba lagi.')
+        return
+      }
+      if (selected.id === current) {
+        await signOut()
+        return
+      }
+      setSelected(undefined)
+      setDevices(items => items?.filter(device => device.id !== selected.id))
+      notify('Perangkat dikeluarkan.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <Section id="devices" title="Perangkat Aktif" icon={<Smartphone size={19} />}>
+    {!selected && error && <><p className="field-error" role="alert">{error}</p><Button variant="secondary" onClick={load}>Coba lagi</Button></>}
+    {!devices && !error && <p role="status">Memuat perangkat…</p>}
+    {devices?.length === 0 && <p>Tidak ada perangkat aktif.</p>}
+    {devices?.map(device => <div className="settings-row device-row" key={device.id}>
+      {device.platform === 'android' ? <Smartphone size={19} aria-hidden="true" /> : <Laptop size={19} aria-hidden="true" />}
+      <span className="min-w-0 flex-1"><strong>{device.device_name} {device.id === current && <Badge tone="success">Saat ini</Badge>}</strong>
+        <small>{date.format(new Date(device.last_active_at))}</small></span>
+      <Button variant="secondary" onClick={() => { setError(''); setSelected(device) }}>Keluarkan perangkat</Button>
+    </div>)}
+    {selected && <Modal title="Keluarkan perangkat" onClose={() => { if (!busy) setSelected(undefined) }}>
+      <p className="modal-copy">Sesi di {selected.device_name} akan ditutup.</p>
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <div className="form-actions">
+        <Button variant="secondary" disabled={busy} onClick={() => setSelected(undefined)}>Batal</Button>
+        <Button disabled={busy} onClick={revoke}>{busy ? 'Memproses…' : 'Keluarkan'}</Button>
+      </div>
+    </Modal>}
+  </Section>
+}
+
+type Configuration = {
+  approval_mode: 'parallel' | 'sequential'
+  require_otp_public_balance: boolean
+  default_annual_quota: number
+  updated_at: string
+}
+
+function AppSettings({ notify }: { notify: (message: string) => void }) {
+  const [config, setConfig] = useState<Configuration>()
+  const [quota, setQuota] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const columns = 'approval_mode,require_otp_public_balance,default_annual_quota,updated_at'
+
+  async function load() {
+    setError('')
+    const result = await supabase!.from('app_settings').select(columns).eq('id', 1).single()
+      .overrideTypes<Configuration, { merge: false }>()
+    if (result.error) setError('Pengaturan aplikasi belum bisa dimuat.')
+    else {
+      setConfig(result.data)
+      setQuota(String(result.data.default_annual_quota))
+    }
+  }
+
+  useEffect(() => { void load() }, [])
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!config) return
+    const value = Number(quota.replace(',', '.'))
+    if (!quota.trim() || !Number.isFinite(value) || value < 0 || value > 999.5 || value % 0.5 !== 0) {
+      setError('Isi kuota 0 sampai 999,5 hari dalam kelipatan 0,5.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    const { updated_at, ...settings } = config
+    const { data, error } = await supabase!.from('app_settings')
+      .update({ ...settings, default_annual_quota: value }).eq('id', 1).eq('updated_at', updated_at)
+      .select(columns).maybeSingle().overrideTypes<Configuration, { merge: false }>()
+    setBusy(false)
+    if (error || !data) {
+      setError(error ? 'Pengaturan belum tersimpan. Coba lagi.' : 'Pengaturan telah berubah. Muat ulang sebelum menyimpan.')
+      return
+    }
+    setConfig(data)
+    setQuota(String(data.default_annual_quota))
+    notify('Pengaturan aplikasi disimpan.')
+  }
+
+  return <Section id="app-settings" title="Pengaturan Aplikasi" icon={<SlidersHorizontal size={19} />}>
+    {config ? <form className="account-form" onSubmit={save} noValidate>
+      <div className="field">
+        <label htmlFor="approval-mode">Mode persetujuan</label>
+        <select id="approval-mode" value={config.approval_mode}
+          onChange={event => setConfig({ ...config, approval_mode: event.target.value as Configuration['approval_mode'] })}>
+          <option value="parallel">Paralel</option>
+          <option value="sequential">Berjenjang</option>
+        </select>
+      </div>
+      <label className="settings-row notification-row"><strong>OTP cek saldo publik</strong><span className="switch">
+        <input type="checkbox" role="switch" checked={config.require_otp_public_balance}
+          onChange={event => setConfig({ ...config, require_otp_public_balance: event.target.checked })} />
+        <span className="switch-track" aria-hidden="true" /></span></label>
+      <InputField name="quota" label="Kuota tahunan" required inputMode="decimal" maxLength={5}
+        value={quota} error={error.startsWith('Isi kuota') ? error : undefined}
+        onChange={event => { setQuota(event.target.value); setError('') }} />
+      {error && !error.startsWith('Isi kuota') && <p className="field-error" role="alert">{error}</p>}
+      <div className="form-actions">
+        <Button type="submit" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan pengaturan'}</Button>
+        <Button variant="secondary" disabled={busy} onClick={load}>Muat ulang</Button>
+      </div>
+    </form> : error ? <><p className="field-error" role="alert">{error}</p>
+      <Button variant="secondary" onClick={load}>Coba lagi</Button></> : <p role="status">Memuat pengaturan…</p>}
+  </Section>
+}
+
+export function Settings({ theme, setTheme, profile, device, signOut, notify }: {
+  theme: Theme
+  setTheme: (theme: Theme) => void
+  profile: Profile | null
+  device: string | null
+  signOut: () => Promise<void>
+  notify: (message: string) => void
+}) {
+  const [preferences, setPreferences] = useState<Preferences | undefined>(profile?.notification_preferences)
+  const [notificationBusy, setNotificationBusy] = useState(false)
+  const [notificationError, setNotificationError] = useState('')
+  const [dialog, setDialog] = useState<'password' | 'email'>()
+  const [emailStatus, setEmailStatus] = useState('')
+  const [emailBusy, setEmailBusy] = useState(false)
+
+  async function setChannel(key: keyof Preferences, enabled: boolean) {
+    if (!preferences) return
+    const next = { ...preferences, [key]: enabled }
+    setNotificationBusy(true)
+    setNotificationError('')
+    const { data, error } = await supabase!.rpc('fn_set_notifications', {
+      p_inapp: next.inapp, p_windows: next.windows, p_android: next.android,
+    })
+    setNotificationBusy(false)
+    if (error || !data) setNotificationError('Preferensi belum tersimpan. Coba lagi.')
+    else {
+      setPreferences(data)
+      notify('Preferensi notifikasi disimpan.')
+    }
+  }
+
+  async function changePassword(password: string, current: string) {
+    const { error } = await supabase!.auth.updateUser({ password, current_password: current })
+    if (!error) return
+    if (error.code === 'same_password') throw new Error('Gunakan kata sandi yang berbeda dari sebelumnya.')
+    if (error.code === 'invalid_credentials') throw new Error('Kata sandi saat ini tidak cocok.')
+    throw new Error('Kata sandi belum tersimpan. Coba lagi.')
+  }
+
+  async function changeEmail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const email = String(new FormData(event.currentTarget).get('email')).trim()
+    const validation = emailError(email)
+    if (validation) { setEmailStatus(validation); return }
+    setEmailBusy(true)
+    setEmailStatus('')
+    const { error } = await supabase!.auth.updateUser({ email })
+    setEmailBusy(false)
+    if (error) {
+      setEmailStatus('Email belum bisa diperbarui. Periksa alamat dan coba lagi.')
+      return
+    }
+    setDialog(undefined)
+    notify('Periksa kotak masuk untuk mengonfirmasi perubahan email.')
+  }
+
+  return (
+    <main id="main" className="settings-shell" tabIndex={-1}>
+      <div className="settings-heading">
+        <a className="back-link" href={profile ? '#/profil' : '#/'}><ChevronLeft size={18} aria-hidden="true" />{profile ? 'Profil' : 'Beranda'}</a>
+        <h1>Pengaturan</h1>
+      </div>
+      <div className="settings-stack">
+        <Section id="appearance" title="Tampilan" icon={<Monitor size={19} />}>
+          <ThemeToggle value={theme} onChange={setTheme} />
+        </Section>
+        {profile && device && <>
+          <div className="settings-grid">
+            <Section id="security" title="Keamanan" icon={<LockKeyhole size={19} />}>
+              <div className="settings-row">
+                <strong>Email OTP</strong>
+                <Button variant="secondary" onClick={() => { setEmailStatus(''); setDialog('email') }}>Ubah email</Button>
+              </div>
+              <div className="settings-row">
+                <strong>Kata sandi</strong>
+                <Button variant="secondary" onClick={() => setDialog('password')}>Ubah sandi</Button>
+              </div>
+            </Section>
+            <DeviceSection current={device} signOut={signOut} notify={notify} />
+          </div>
+          <Section id="notifications" title="Notifikasi" icon={<Bell size={19} />}>
+            {channels.map(({ key, label }) => <label key={key} className="settings-row notification-row">
+              <strong>{label}</strong><span className="switch">
+                <input type="checkbox" role="switch" checked={preferences?.[key] ?? true} disabled={notificationBusy}
+                  onChange={event => void setChannel(key, event.target.checked)} />
+                <span className="switch-track" aria-hidden="true" />
+              </span>
+            </label>)}
+            {notificationError && <p className="field-error" role="alert">{notificationError}</p>}
+          </Section>
+          {profile.role === 'hr' && <AppSettings notify={notify} />}
+          <div><Button variant="secondary" onClick={signOut}><LogOut size={17} aria-hidden="true" />Keluar</Button></div>
+        </>}
+      </div>
+      {dialog === 'password' && <Modal title="Ubah kata sandi" onClose={() => setDialog(undefined)}>
+        <PasswordForm requireCurrent save={changePassword} onSaved={() => { setDialog(undefined); notify('Kata sandi diperbarui.') }} />
+      </Modal>}
+      {dialog === 'email' && <Modal title="Ubah email OTP" onClose={() => { if (!emailBusy) setDialog(undefined) }}>
+        <form className="account-form" onSubmit={changeEmail} noValidate>
+          <InputField name="email" label="Email baru" type="email" required autoComplete="email" maxLength={254} error={emailStatus} />
+          <Button type="submit" disabled={emailBusy}>{emailBusy ? 'Mengirim…' : 'Kirim konfirmasi'}</Button>
+        </form>
+      </Modal>}
+    </main>
+  )
+}
