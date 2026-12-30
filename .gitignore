@@ -12,3 +12,9 @@
 .env.*
 !.env.example
 /_legacy_prototype/
+
+/src-tauri/gen/android/app/google-services.json
+/src-tauri/gen/android/app/tauri.build.gradle.kts
+/src-tauri/gen/android/app/tauri.properties
+/src-tauri/gen/android/tauri.settings.gradle
+/src-tauri/gen/android/app/src/main/jniLibs/

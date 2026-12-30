@@ -2,3 +2,6 @@ project_id = "absenta"
 
 [functions.public-balance-check]
 verify_jwt = false
+
+[functions.send-push-fcm]
+verify_jwt = false

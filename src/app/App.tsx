@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { LogIn, Settings as SettingsIcon, UserRound } from 'lucide-react'
 import { reviewTitles, type ReviewPage } from './LeaveNav'
 import { BrandMark } from './Brand'
@@ -9,13 +9,17 @@ import { Login, Recovery } from '../features/auth/Auth'
 import { Profile } from '../features/profile/Profile'
 import type { LeavePage } from '../features/leave/LeavePages'
 import { Button, Card, Toast } from '../components/ui'
-import { loadProfile, registerDevice, supabase, type Profile as Employee } from '../lib/account'
+import { loadProfile, registerDevice, supabase, type Preferences, type Profile as Employee } from '../lib/account'
+
+import { NotificationBell, NotificationCenter } from '../features/notifications/NotificationCenter'
+import { useNativeNotifications } from '../features/notifications/native'
+import { ownRequestRoute as requestRoute } from '../features/notifications/routes'
+import { pageSize, useNotifications } from '../features/notifications/useNotifications'
 
 const LeavePages = lazy(() => import('../features/leave/LeavePages').then(module => ({ default: module.LeavePages })))
 const ReviewPages = lazy(() => import('../features/review/ReviewPages').then(module => ({ default: module.ReviewPages })))
 const leaveTitles = { account: 'Beranda', apply: 'Ajukan cuti', requests: 'Cuti saya', balance: 'Riwayat saldo' }
-const titles = { home: '', ...leaveTitles, ...reviewTitles, settings: 'Pengaturan', login: 'Masuk', recover: 'Lupa kata sandi', profile: 'Profil' }
-const requestRoute = /^#\/cuti-saya\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(\/ubah)?$/i
+const titles = { home: '', ...leaveTitles, ...reviewTitles, settings: 'Pengaturan', notifications: 'Pusat Notifikasi', login: 'Masuk', recover: 'Lupa kata sandi', profile: 'Profil' }
 const reviewRequestRoute = /^#\/(persetujuan|pembatalan)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i
 
 function isReviewPage(page: keyof typeof titles): page is ReviewPage {
@@ -35,6 +39,7 @@ function readPage(location: string): keyof typeof titles {
     case '#/administrasi': return 'admin'
     case '#/pembatalan': return 'cancellations'
     case '#/laporan': return 'reports'
+    case '#/notifikasi': return 'notifications'
     case '#/pengaturan': return 'settings'
     case '#/masuk': return 'login'
     case '#/lupa-kata-sandi': return 'recover'
@@ -55,6 +60,20 @@ export function App() {
   const reviewMatch = reviewRequestRoute.exec(location)
   const title = reviewMatch ? 'Detail pengajuan' : requestMatch ? requestMatch[2] ? 'Ubah pengajuan' : 'Detail Pengajuan' : titles[page]
   const [account, setAccount] = useState<{ profile: Employee; device: string } | null>(null)
+  const [unreadOnly, setUnreadOnly] = useState(false)
+  const [notificationLimit, setNotificationLimit] = useState(pageSize)
+  const pendingRoute = useRef<string | null>(null)
+  const preferences = account?.profile.notification_preferences
+  const notifications = useNotifications(account?.profile.id, preferences?.windows !== false, unreadOnly, notificationLimit)
+  useNativeNotifications(account?.device, preferences?.android !== false, route => {
+    if (!account) pendingRoute.current = route
+    window.location.hash = route
+  })
+
+  function updatePreferences(next: Preferences) {
+    setAccount(current => current && { ...current, profile: { ...current.profile, notification_preferences: next } })
+  }
+
   const [checking, setChecking] = useState(!!supabase)
   const [accountError, setAccountError] = useState('')
   const [toast, setToast] = useState('')
@@ -132,7 +151,7 @@ export function App() {
     })
     const recheck = () => { if (document.visibilityState === 'visible') void validate(true) }
     document.addEventListener('visibilitychange', recheck)
-    const interval = window.setInterval(recheck, 30_000)
+    const interval = window.setInterval(() => void validate(true), 30_000)
     return () => {
       alive = false
       subscription.unsubscribe()
@@ -163,6 +182,7 @@ export function App() {
     }
     setAccount(null)
     setAccountError('')
+    pendingRoute.current = null
     window.location.hash = '#/'
   }
 
@@ -175,6 +195,7 @@ export function App() {
       <div className="header-inner">
         <a className="brand" href={account ? '#/beranda' : '#/'} aria-label="Absenta, Beranda"><BrandMark /><span>Absenta</span></a>
         <nav aria-label="Navigasi utama">
+          {account && <NotificationBell current={page === 'notifications'} unread={preferences?.inapp === false ? 0 : notifications.unread} />}
           <a className="button button-settings" href="#/pengaturan" aria-label="Pengaturan"
             aria-current={page === 'settings' ? 'page' : undefined}>
             <SettingsIcon size={19} aria-hidden="true" /><span>Pengaturan</span>
@@ -190,11 +211,17 @@ export function App() {
       setRecovered(false)
       setAccountError('')
       setRetry(value => value + 1)
-      window.location.hash = '#/beranda'
+      window.location.hash = pendingRoute.current ?? '#/beranda'
+      pendingRoute.current = null
     }} />}
     {page === 'recover' && <Recovery onDone={() => { setRecovered(true); window.location.hash = '#/masuk' }} />}
     {page === 'settings' && <Settings key={account?.profile.id ?? 'guest'} theme={theme} setTheme={setTheme}
-      profile={account?.profile ?? null} device={account?.device ?? null} signOut={signOut} notify={setToast} />}
+      profile={account?.profile ?? null} device={account?.device ?? null} signOut={signOut} notify={setToast} onPreferences={updatePreferences} />}
+    {page === 'notifications' && account && <NotificationCenter key={account.profile.id}
+      rows={notifications.rows?.slice(0, notificationLimit)} unread={notifications.unread} unreadOnly={unreadOnly}
+      setUnreadOnly={value => { setUnreadOnly(value); setNotificationLimit(pageSize) }}
+      loadMore={() => setNotificationLimit(value => value + pageSize)}
+      more={(notifications.rows?.length ?? 0) > notificationLimit} error={notifications.error} refresh={notifications.refresh} />}
     {page === 'profile' && account && <Profile employee={account.profile} />}
     {isLeavePage(page) && account && <Suspense fallback={<main id="main" className="leave-shell" tabIndex={-1}>
       <h1>{title}</h1><p role="status">Memuat halaman…</p>
@@ -207,14 +234,16 @@ export function App() {
     </main>}>
       <ReviewPages key={account.profile.id + account.profile.role} page={page} role={account.profile.role} requestId={reviewMatch?.[2]} />
     </Suspense>}
-    {(page === 'profile' || isLeavePage(page) || isReviewPage(page)) && !account &&
+    {(page === 'profile' || page === 'notifications' || isLeavePage(page) || isReviewPage(page)) && !account &&
       <main id="main" className="home-shell" tabIndex={-1}>
         <Card className="home-card" aria-labelledby="profile-loading"><h1 id="profile-loading">{title}</h1>
           {checking ? <p role="status">Memuat profil…</p> :
             <div className="account-form">
               <p>{accountError || 'Masuk untuk melanjutkan.'}</p>
               <div className="form-actions">
-                <a className="button button-primary" href="#/masuk">Masuk</a>
+                <a className="button button-primary" href="#/masuk" onClick={() => {
+                  if (requestMatch || reviewMatch) pendingRoute.current = location
+                }}>Masuk</a>
                 {accountError && <Button variant="secondary" onClick={() => setRetry(value => value + 1)}>Coba lagi</Button>}
               </div>
             </div>}

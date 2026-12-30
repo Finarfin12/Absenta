@@ -7,6 +7,7 @@ import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import pg from 'pg'
 import { checkApprovals } from './check-sql-approvals.mjs'
+import { checkNotifications } from './check-sql-notifications.mjs'
 
 const pgBin = process.env.ABSENTA_PG_BIN
 const asAuth = async (client, user, callback) => {
@@ -115,15 +116,16 @@ try {
   if (pgBin) await exec('create publication supabase_realtime for table public.leave_requests')
   await exec(readSql('../supabase/migrations/0003_absenta_leave_calendar.sql'))
   await exec(readSql('../supabase/migrations/0004_absenta_approvals_hr.sql'))
+  await exec(readSql('../supabase/migrations/0005_absenta_notifications_push.sql'))
   await exec(readSql('../supabase/seed.sql'))
   await exec(readSql('../supabase/seed.sql'))
   assert.equal(await scalar(conn, "select count(*)::int as value from pg_tables where schemaname='public' and rowsecurity"), 14)
   assert.equal(await scalar(conn, "select approval_mode || '/' || require_otp_public_balance::text || '/' || default_annual_quota as value from public.app_settings"), 'parallel/true/12.0')
-  pass('Four migrations, 14 RLS tables, seed idempotence')
+  pass('Five migrations, 14 RLS tables, seed idempotence')
   if (pgBin) {
     const publication = await conn.query("select tablename from pg_publication_tables where pubname='supabase_realtime' order by 1")
-    assert.deepEqual(publication.rows, [{ tablename: 'leave_calendar_revision' }])
-    pass('T-07 native publication exposes only calendar revision')
+    assert.deepEqual(publication.rows, [{ tablename: 'leave_calendar_revision' }, { tablename: 'notifications' }])
+    pass('T-07/T-12 native publication exposes calendar revision and notifications')
   }
 
   // Relative date fixtures stay on a Monday, comfortably after the local business date.
@@ -318,7 +320,9 @@ try {
     const frames = stream.rows.map(row => row.data)
     const relations = frames.filter(frame => frame[0] === 82)
     assert.ok(relations.length > 0)
-    assert.ok(relations.every(frame => frame.includes(Buffer.from('leave_calendar_revision'))))
+    assert.ok(relations.every(frame => ['leave_calendar_revision', 'notifications'].some(table => frame.includes(Buffer.from(table)))))
+    assert.ok(relations.some(frame => frame.includes(Buffer.from('notifications'))))
+    assert.ok(frames.some(frame => frame[0] === 73 && frame.includes(Buffer.from('approval_needed'))))
     assert.ok(frames.filter(frame => frame[0] === 85).length >= 3)
     for (const value of ['reason','attachment_path','TEST confidential reason',upload]) {
       assert.ok(frames.every(frame => !frame.includes(Buffer.from(value))))
@@ -418,6 +422,7 @@ try {
   await assert.rejects(() => register(people.staff), { code: '42501' })
   assert.equal(await asAuth(conn, people.staff, c => scalar(c, 'select count(*)::int as value from public.employees')), 0)
   pass('Device registration, ownership, notifications, and revoked-session RLS')
+  await checkNotifications({conn, asAuth, scalar, people, pass})
 } finally {
   try {
     if (seeded) {

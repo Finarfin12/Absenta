@@ -7,8 +7,11 @@ import { preview } from 'vite'
 import { mockReviewService, verifyReviewFlows } from './check-ui-review.mjs'
 import { mockLeaveService, verifyLeaveFlows } from './check-ui-leave.mjs'
 
+import { mockNotifications, verifyNotifications } from './check-ui-notifications.mjs'
+
 const output = path.resolve(process.argv[2] ?? '.qa/screenshots')
 const phase2 = process.argv.includes('--phase2')
+const phase4 = process.argv.includes('--phase4')
 const phase3 = process.argv.includes('--phase3')
 await mkdir(output, { recursive: true })
 const port = Number(process.env.ABSENTA_UI_PORT ?? 14320)
@@ -30,7 +33,7 @@ const balance = { quota: 12, used: 2, pending: 1, available: 9 }
 const passwordBefore = 'test-password-before'
 const passwordAfter = 'test-password-after'
 
-async function mock(context, platform, leaveService) {
+async function mock(context, platform, leaveService, notificationService) {
   let person = people[0]
   let password = passwordBefore
   let devices = [
@@ -49,7 +52,8 @@ async function mock(context, platform, leaveService) {
     }
   }
   await context.routeWebSocket(/wss:\/\/[^/]+\.supabase\.co\/realtime\/v1\/websocket/, ws => {
-    if (leaveService) leaveService.routeSocket(ws, person[0])
+    if (notificationService) notificationService.routeSocket(ws)
+    else if (leaveService) leaveService.routeSocket(ws, person[0])
     else ws.close()
   })
   await context.route('https://*.supabase.co/**', async route => {
@@ -87,7 +91,12 @@ async function mock(context, platform, leaveService) {
     if (pathname === '/auth/v1/verify') return body.token === '123456'
       ? send(tokens()) : send({ code: 'otp_expired', msg: 'Invalid OTP' }, 403)
     if (pathname === '/auth/v1/logout') return send(null)
-    if (phase3 && leaveService) {
+    const inbox = notificationService?.route({ pathname, url, request, body, route, send })
+    if (inbox) return inbox
+    if (pathname.endsWith('/notifications')) return request.method() === 'HEAD'
+      ? route.fulfill({ status: 200, headers: { 'Content-Range': '*/0', 'Access-Control-Allow-Origin': '*' } })
+      : send([])
+    if ((phase3 || phase4) && leaveService) {
       const response = leaveService.route({ pathname, url, body, send, person, route, request })
       if (response) return response
     }
@@ -161,12 +170,26 @@ try {
       }
       const context = await browser.newContext(contextOptions)
       const platform = device === 'android' ? 'android' : 'windows'
-      const leaveService = phase3 ? mockReviewService() : phase2 ? mockLeaveService() : undefined
-      await mock(context, platform, leaveService)
+      const leaveService = phase3 || phase4 ? mockReviewService() : phase2 ? mockLeaveService() : undefined
+      const notificationService = phase4 ? mockNotifications() : undefined
+      await mock(context, platform, leaveService, notificationService)
       const page = await context.newPage()
       const errors = []
       page.on('pageerror', error => errors.push(error.message))
-      const screenshot = (name, target = page) => verifyLayout(target, (phase3 ? 'f3-' : phase2 ? 'f2-' : 'f1-') + device + '-' + name + '-' + theme, width, height)
+      const screenshot = (name, target = page) => verifyLayout(target, (phase4 ? 'f4-' : phase3 ? 'f3-' : phase2 ? 'f2-' : 'f1-') + device + '-' + name + '-' + theme, width, height)
+
+      if (phase4) {
+        try {
+          await verifyNotifications({ page, origin, service: notificationService, screenshot, login })
+          assert.deepEqual(errors, [])
+          console.log('PASS ' + device + '/' + theme + ' T-12 in-app mock HTTP/WebSocket, axe WCAG AA, no horizontal overflow')
+        } finally {
+          await context.close()
+          assert.equal(notificationService.cleanup() + leaveService.cleanup(), 0)
+          console.log('CLEANUP Playwright notification fixtures = 0')
+        }
+        continue
+      }
 
       if (phase3) {
         try {

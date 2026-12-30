@@ -1,0 +1,6 @@
+include ':app'
+
+
+apply from: 'tauri.settings.gradle'
+
+rootProject.name = "Absenta"

@@ -17,9 +17,17 @@ Isi `VITE_SUPABASE_URL` dan `VITE_SUPABASE_PUBLISHABLE_KEY` di `.env.local` sebe
 
 Untuk lingkungan uji terisolasi, Edge Function dapat memakai `ABSENTA_TEST_DELIVERY_KEY`. Kode dikembalikan tanpa mengirim email hanya jika header `x-absenta-test` cocok serta ID dan email memakai awalan uji yang ditentukan. Kosongkan secret ini di Production dan simpan di luar file env frontend.
 
-Tema tersimpan di perangkat. Preferensi notifikasi, sesi perangkat, dan pengaturan aplikasi HR tersimpan di Supabase. Pengiriman push berada di luar fase ini.
+Tema tersimpan di perangkat. Preferensi notifikasi, sesi perangkat, dan pengaturan aplikasi HR tersimpan di Supabase. Fase 4 menambahkan Pusat Notifikasi, Windows System Tray dan toast, serta push Android melalui Firebase Cloud Messaging. Saat kanal Dalam aplikasi dimatikan, badge lonceng disembunyikan dan riwayat tetap dapat dibuka.
 
-Jendela Windows dikonfigurasi untuk 1440×900 piksel logis. Frontend juga diuji pada 390×844. Siapkan [prasyarat Tauri](https://v2.tauri.app/start/prerequisites/) sebelum menjalankan `npm run tauri -- dev`. **Cache Rust Windows memakai `E:\BuildCache\absenta-target`** melalui `.cargo/config.toml`. Jika drive itu tidak tersedia, tentukan lokasi lain lewat `CARGO_TARGET_DIR`. Untuk menghasilkan proyek native Android, siapkan Android SDK, NDK, dan JDK, lalu jalankan `npm run tauri -- android init`.
+Jendela Windows dikonfigurasi untuk 1440×900 piksel logis. Frontend juga diuji pada 390×844. Siapkan [prasyarat Tauri](https://v2.tauri.app/start/prerequisites/) sebelum menjalankan `npm run tauri -- dev`. **Cache Rust Windows memakai `E:\BuildCache\absenta-target`** melalui `.cargo/config.toml`. Jika drive itu tidak tersedia, tentukan lokasi lain lewat `CARGO_TARGET_DIR`. Proyek Android ada di `src-tauri/gen/android`. Siapkan Android SDK, NDK, JDK, dan target Rust Android. Letakkan konfigurasi Firebase untuk `id.absenta.app` di `src-tauri/gen/android/app/google-services.json` dan siapkan penandatanganan sebelum APK rilis didistribusikan.
+
+Bangun installer Windows NSIS dengan `npm run tauri -- build --bundles nsis` dan APK Android dengan `npm run tauri -- android build --apk`.
+
+## Pengiriman notifikasi
+
+Terapkan migrasi `0005_absenta_notifications_push.sql` dan deploy `send-push-fcm`. Simpan `ABSENTA_PUSH_WEBHOOK_SECRET` sebagai secret Edge Function. Buat Database Webhook untuk event insert di `public.notifications` yang mengarah ke fungsi tersebut. Isi header `x-absenta-webhook-secret` dengan secret yang sama. Fungsi memakai ID baris dari webhook dan memeriksa penerima serta perangkat yang memenuhi syarat di server.
+
+Simpan `FCM_SERVICE_ACCOUNT_JSON` di Edge Function Secrets. `ABSENTA_FCM_MODE=mock` melaporkan jumlah perangkat yang memenuhi syarat dan mengirim 0 pesan. Mode `test` membatasi satu event ke sepuluh perangkat. Gunakan data uji terisolasi dan batasi seluruh sesi pengiriman nyata hingga sepuluh pesan. Aktifkan `live` setelah uji perangkat. Pasang installer Windows NSIS saat menguji toast agar aplikasi memakai identitas Start menu yang terdaftar.
 
 ## Verifikasi
 
@@ -33,9 +41,12 @@ npx playwright install chromium
 node scripts/check-ui.mjs
 node scripts/check-ui.mjs .qa/screenshots/fase-2 --phase2
 node scripts/check-ui.mjs .qa/screenshots/fase-3 --phase3
+node scripts/check-ui.mjs .qa/screenshots/fase-4 --phase4
+deno check supabase/functions/send-push-fcm/index.ts supabase/functions/send-push-fcm/index_test.ts
+deno test supabase/functions/send-push-fcm/index_test.ts
 ```
 
-Uji SQL memakai PGlite dalam memori. Isi `$env:ABSENTA_PG_BIN` dengan path folder `bin` PostgreSQL 18 untuk menguji persetujuan serentak dan publication kalender pada PostgreSQL native. Runner membuat cluster sementara di loopback, memeriksa sisa data uji, dan menghentikan cluster. Playwright menjalankan build frontend dengan mock HTTP dan WebSocket Supabase, memeriksa WCAG AA lewat axe, dan menyimpan tangkapan layar ke `.qa/screenshots`. Sertakan path sebagai argumen pertama untuk mengganti tujuan. Pengujian ini mengirim 0 email.
+Uji SQL memakai PGlite dalam memori. Isi `$env:ABSENTA_PG_BIN` dengan path folder `bin` PostgreSQL 18 untuk menguji persetujuan serentak dan publication kalender dan notifikasi pada PostgreSQL native. Runner membuat cluster sementara di loopback, memeriksa sisa data uji, dan menghentikan cluster. Playwright menjalankan build frontend dengan mock HTTP dan WebSocket Supabase, memeriksa WCAG AA lewat axe, dan menyimpan tangkapan layar ke `.qa/screenshots`. Sertakan path sebagai argumen pertama untuk mengganti tujuan. Pengujian ini mengirim 0 email.
 
 ## File utama
 
@@ -62,3 +73,5 @@ Fase 2 membutuhkan migrasi `0003_absenta_leave_calendar.sql` pada database Supab
 [Design system](docs/Design-System.md) · [English README](README.md)
 
 [Hasil Uji Fase 1](docs/Hasil-Uji-Fase-1.md) · [Hasil Uji Fase 2](docs/Hasil-Uji-Fase-2.md) ? [Laporan uji Fase 3](docs/Hasil-Uji-Fase-3.md)
+
+[Hasil Uji Fase 4](docs/Hasil-Uji-Fase-4.md)

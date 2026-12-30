@@ -17,9 +17,17 @@ Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local` befo
 
 For isolated fixture runs, an Edge deployment can set `ABSENTA_TEST_DELIVERY_KEY`. The route returns the code without sending email only when a request supplies the matching `x-absenta-test` header and the employee and email match the reserved test prefixes. Keep this secret unset in production and out of frontend environment files.
 
-Appearance is stored on the device. Authenticated notification preferences, device sessions, and HR application settings are stored in Supabase. Push delivery is outside this phase.
+Appearance is stored on the device. Authenticated notification preferences, device sessions, and HR application settings are stored in Supabase. Phase 4 adds the notification inbox, Windows tray and toast, and Android Firebase Cloud Messaging. Turning off in-app alerts hides the unread badge while keeping the inbox accessible.
 
-The Windows window is configured for 1440×900 logical pixels. The frontend is also tested at 390×844. Set up the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) before running `npm run tauri -- dev`. **Windows uses `E:\BuildCache\absenta-target`** by default in `.cargo/config.toml`. Point `CARGO_TARGET_DIR` at a suitable directory if this drive is unavailable. Android native project generation requires the Android SDK, NDK, and JDK. Use `npm run tauri -- android init` after preparing them.
+The Windows window is configured for 1440×900 logical pixels. The frontend is also tested at 390×844. Set up the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) before running `npm run tauri -- dev`. **Windows uses `E:\BuildCache\absenta-target`** by default in `.cargo/config.toml`. Point `CARGO_TARGET_DIR` at a suitable directory if this drive is unavailable. The Android project is in `src-tauri/gen/android`. Install the Android SDK, NDK, JDK and Rust Android targets. Place the Firebase Android configuration for `id.absenta.app` in `src-tauri/gen/android/app/google-services.json` and configure signing before distributing a release APK.
+
+Build a Windows NSIS installer with `npm run tauri -- build --bundles nsis` and an Android APK with `npm run tauri -- android build --apk`.
+
+## Notification delivery
+
+Apply migration `0005_absenta_notifications_push.sql` and deploy `send-push-fcm`. Set `ABSENTA_PUSH_WEBHOOK_SECRET` as an Edge Function secret. Create a Database Webhook for inserts into `public.notifications` targeting that function, with the same secret in the `x-absenta-webhook-secret` request header. The webhook uses the inserted row ID and the function looks up the recipient and eligible devices on the server.
+
+Set `FCM_SERVICE_ACCOUNT_JSON` in Edge Function Secrets. `ABSENTA_FCM_MODE=mock` reports eligible devices and sends zero messages. `test` limits one event to ten devices. Use isolated fixtures and cap the entire real-device test session at ten messages. Enable `live` after device verification. Install the Windows NSIS bundle to exercise native toast with the installed Start menu identity.
 
 ## Verify
 
@@ -33,9 +41,12 @@ npx playwright install chromium
 node scripts/check-ui.mjs
 node scripts/check-ui.mjs .qa/screenshots/fase-2 --phase2
 node scripts/check-ui.mjs .qa/screenshots/fase-3 --phase3
+node scripts/check-ui.mjs .qa/screenshots/fase-4 --phase4
+deno check supabase/functions/send-push-fcm/index.ts supabase/functions/send-push-fcm/index_test.ts
+deno test supabase/functions/send-push-fcm/index_test.ts
 ```
 
-The SQL test uses in-memory PGlite by default. Set `$env:ABSENTA_PG_BIN` to the PostgreSQL 18 `bin` directory to also verify concurrent approvals and the calendar publication with native PostgreSQL. The runner starts a temporary loopback-only cluster, checks the cleanup counts, and stops the cluster. Playwright serves the production build, mocks Supabase HTTP and WebSocket traffic, checks WCAG AA with axe, and saves screenshots under `.qa/screenshots` by default. Pass another directory as the first argument to change the destination. These checks send zero emails.
+The SQL test uses in-memory PGlite by default. Set `$env:ABSENTA_PG_BIN` to the PostgreSQL 18 `bin` directory to also verify concurrent approvals and the calendar and notification publication with native PostgreSQL. The runner starts a temporary loopback-only cluster, checks the cleanup counts, and stops the cluster. Playwright serves the production build, mocks Supabase HTTP and WebSocket traffic, checks WCAG AA with axe, and saves screenshots under `.qa/screenshots` by default. Pass another directory as the first argument to change the destination. These checks send zero emails.
 
 ## Project files
 
@@ -62,3 +73,5 @@ Phase 2 requires migration `0003_absenta_leave_calendar.sql` on a Supabase datab
 [Design system](docs/Design-System.md) · [Indonesian README](README.id.md)
 
 [Phase 1 test report](docs/Hasil-Uji-Fase-1.md) · [Phase 2 test report](docs/Hasil-Uji-Fase-2.md) ? [Phase 3 test report](docs/Hasil-Uji-Fase-3.md)
+
+[Phase 4 test report](docs/Hasil-Uji-Fase-4.md)

@@ -1,4 +1,9 @@
 #[cfg(target_os = "android")]
+mod android_push;
+#[cfg(target_os = "windows")]
+mod windows_notifications;
+
+#[cfg(target_os = "android")]
 #[tauri::command]
 async fn save_android_download(
     app: tauri::AppHandle,
@@ -41,7 +46,19 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(tauri_plugin_android_fs::init())
-        .invoke_handler(tauri::generate_handler![save_android_download]);
+        .plugin(android_push::init())
+        .invoke_handler(tauri::generate_handler![
+            save_android_download,
+            android_push::android_push_token,
+            android_push::take_android_notification
+        ]);
+    #[cfg(target_os = "windows")]
+    let builder = builder
+        .setup(|app| windows_notifications::setup(app).map_err(Into::into))
+        .on_window_event(windows_notifications::on_window_event)
+        .invoke_handler(tauri::generate_handler![
+            windows_notifications::show_windows_notification
+        ]);
     builder
         .run(tauri::generate_context!())
         .expect("failed to run Absenta");

@@ -38,7 +38,12 @@ export function mockLeaveService() {
       const [joinRef, ref, topic, event, payload] = JSON.parse(message)
       const reply = (response = {}, status = 'ok') => ws.send(JSON.stringify([joinRef,ref,topic,'phx_reply',{status,response}]))
       if (event === 'phx_join') {
-        assert.deepEqual(payload.config.postgres_changes, [socketFilter])
+        const changes = payload.config.postgres_changes
+        if (changes.every(change => change.table === 'notifications')) {
+          reply({ postgres_changes: changes.map((change,index) => ({ ...change, id: index + 2 })) })
+          return
+        }
+        assert.deepEqual(changes, [socketFilter])
         assert.equal(payload.config.postgres_changes_options.wait, true)
         if (blocked.has(employee)) { reply({ reason: 'Test connection unavailable' }, 'error'); return }
         sockets.set(ws, { topic, joinRef, employee })

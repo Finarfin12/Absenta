@@ -13,8 +13,14 @@ type Decision = { approval: ReviewApproval; decision: 'approved' | 'rejected'; o
 
 export function ReviewQueue({ role, requestId, cancellations }: { role: EmployeeRole; requestId?: string; cancellations: boolean }) {
   const base = cancellations ? '#/pembatalan' : '#/persetujuan'
-  const { data, error, reload } = useLoad(base + (requestId ?? ''), signal =>
-    rpc<ReviewRow[]>('fn_review_workspace', { p_request: requestId ?? null, p_cancellations: cancellations }, signal))
+  const { data, error, reload } = useLoad(base + (requestId ?? ''), async signal => {
+    const rows = await rpc<ReviewRow[]>('fn_review_workspace', { p_request: requestId ?? null, p_cancellations: cancellations }, signal)
+    if (cancellations && requestId && !rows.length) {
+      // A cancellation notice still opens the request after HR records a decision.
+      return rpc<ReviewRow[]>('fn_review_workspace', { p_request: requestId, p_cancellations: false }, signal)
+    }
+    return rows
+  })
   if (requestId) return <>
     <a className="button button-secondary review-back" href={base}>Kembali ke antrean</a>
     {!data ? <LoadState error={error} reload={reload} /> : data[0]

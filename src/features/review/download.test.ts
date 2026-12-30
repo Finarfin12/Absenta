@@ -11,14 +11,16 @@ afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks() })
 describe('Tujuan unduhan Tauri', () => {
   const file = new Blob([new Uint8Array([65, 66, 67])])
 
-  it('menulis byte yang sama ke lokasi yang dipilih di Windows', async () => {
+  it.each(['xlsx', 'csv', 'pdf'])('membuka dialog Windows dan menyimpan byte ekspor %s', async extension => {
     vi.stubGlobal('navigator', { userAgent: 'Windows' })
-    mocks.save.mockResolvedValue('C:/Downloads/absenta.xlsx')
-    await downloadBlob(file, 'absenta.xlsx')
+    const filename = 'absenta.' + extension
+    const destination = 'C:/Downloads/' + filename
+    mocks.save.mockResolvedValue(destination)
+    await downloadBlob(file, filename)
     expect(mocks.save).toHaveBeenCalledWith({
-      defaultPath: 'absenta.xlsx', filters: [{ name: 'XLSX', extensions: ['xlsx'] }],
+      defaultPath: filename, filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
     })
-    expect(mocks.writeFile).toHaveBeenCalledWith('C:/Downloads/absenta.xlsx', new Uint8Array([65, 66, 67]))
+    expect(mocks.writeFile).toHaveBeenCalledWith(destination, new Uint8Array([65, 66, 67]))
     expect(mocks.invoke).not.toHaveBeenCalled()
   })
 

@@ -161,15 +161,17 @@ function AppSettings({ notify }: { notify: (message: string) => void }) {
   </Section>
 }
 
-export function Settings({ theme, setTheme, profile, device, signOut, notify }: {
+export function Settings({ theme, setTheme, profile, device, signOut, notify, onPreferences }: {
   theme: Theme
   setTheme: (theme: Theme) => void
   profile: Profile | null
   device: string | null
   signOut: () => Promise<void>
+
   notify: (message: string) => void
+  onPreferences: (preferences: Preferences) => void
 }) {
-  const [preferences, setPreferences] = useState<Preferences | undefined>(profile?.notification_preferences)
+  const preferences = profile?.notification_preferences
   const [notificationBusy, setNotificationBusy] = useState(false)
   const [notificationError, setNotificationError] = useState('')
   const [dialog, setDialog] = useState<'password' | 'email'>()
@@ -187,7 +189,7 @@ export function Settings({ theme, setTheme, profile, device, signOut, notify }: 
     setNotificationBusy(false)
     if (error || !data) setNotificationError('Preferensi belum tersimpan. Coba lagi.')
     else {
-      setPreferences(data)
+      onPreferences(data)
       notify('Preferensi notifikasi disimpan.')
     }
   }
