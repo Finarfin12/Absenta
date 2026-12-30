@@ -2,6 +2,8 @@
 
 Absenta adalah aplikasi cuti tahunan untuk Windows dan Android. Aplikasi mendukung cek saldo publik, login karyawan, Profil, dan Pengaturan. Setelah masuk, karyawan dapat mengajukan cuti sehari penuh atau setengah hari, mengubah atau membatalkan pengajuan yang memenuhi syarat, melihat buku besar saldo, dan memantau cuti serta hari libur di kalender.
 
+Fase 3 menambahkan antrean dan keputusan peninjau, master serta pengelolaan saldo HR, delegasi, ambil alih darurat, ringkasan cuti GM, dan laporan HR. Periode laporan memakai tanggal mulai cuti dan menjumlahkan hari kerja yang tersimpan pada pengajuan hasil filter. Unduh Excel, CSV, atau PDF dari pratinjau. Tauri membuka pemilih file native dan browser memakai unduhan bawaan. Data karyawan yang ditambahkan HR perlu ditautkan ke Supabase Auth oleh administrator sebelum karyawan bisa masuk.
+
 ## Jalankan secara lokal
 
 ```powershell
@@ -30,6 +32,7 @@ cargo check --locked --manifest-path src-tauri/Cargo.toml
 npx playwright install chromium
 node scripts/check-ui.mjs
 node scripts/check-ui.mjs .qa/screenshots/fase-2 --phase2
+node scripts/check-ui.mjs .qa/screenshots/fase-3 --phase3
 ```
 
 Uji SQL memakai PGlite dalam memori. Isi `$env:ABSENTA_PG_BIN` dengan path folder `bin` PostgreSQL 18 untuk menguji persetujuan serentak dan publication kalender pada PostgreSQL native. Runner membuat cluster sementara di loopback, memeriksa sisa data uji, dan menghentikan cluster. Playwright menjalankan build frontend dengan mock HTTP dan WebSocket Supabase, memeriksa WCAG AA lewat axe, dan menyimpan tangkapan layar ke `.qa/screenshots`. Sertakan path sebagai argumen pertama untuk mengganti tujuan. Pengujian ini mengirim 0 email.
@@ -45,6 +48,7 @@ Uji SQL memakai PGlite dalam memori. Isi `$env:ABSENTA_PG_BIN` dengan path folde
 | `supabase/migrations/0001_absenta_core.sql` | 13 tabel, proyeksi kalender, RLS, dan RPC transaksi cuti |
 | `supabase/migrations/0002_absenta_accounts.sql` | Preferensi akun, pencabutan sesi perangkat, dan RPC saldo khusus service role |
 | `supabase/migrations/0003_absenta_leave_calendar.sql` | Ubah pengajuan menunggu, RPC pratinjau dan saldo, kebijakan lampiran privat, serta revisi kalender Realtime |
+| `supabase/migrations/0004_absenta_approvals_hr.sql` | Antrean, delegasi, ambil alih, pencatatan cuti manual, ringkasan eksekutif, dan laporan HR |
 | `supabase/functions/public-balance-check/index.ts` | Cek saldo publik, login ID karyawan, dan pemulihan kata sandi |
 | `supabase/seed.sql` | Satu baris pengaturan perusahaan dengan mode Paralel, OTP saldo publik aktif, dan kuota 12 hari |
 | `_legacy_prototype` | Arsip prototipe awal |
@@ -57,4 +61,4 @@ Fase 2 membutuhkan migrasi `0003_absenta_leave_calendar.sql` pada database Supab
 
 [Design system](docs/Design-System.md) · [English README](README.md)
 
-[Hasil Uji Fase 1](docs/Hasil-Uji-Fase-1.md) · [Hasil Uji Fase 2](docs/Hasil-Uji-Fase-2.md)
+[Hasil Uji Fase 1](docs/Hasil-Uji-Fase-1.md) · [Hasil Uji Fase 2](docs/Hasil-Uji-Fase-2.md) ? [Laporan uji Fase 3](docs/Hasil-Uji-Fase-3.md)

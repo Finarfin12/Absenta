@@ -4,13 +4,16 @@ import path from 'node:path'
 import { chromium, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { preview } from 'vite'
+import { mockReviewService, verifyReviewFlows } from './check-ui-review.mjs'
 import { mockLeaveService, verifyLeaveFlows } from './check-ui-leave.mjs'
 
 const output = path.resolve(process.argv[2] ?? '.qa/screenshots')
 const phase2 = process.argv.includes('--phase2')
+const phase3 = process.argv.includes('--phase3')
 await mkdir(output, { recursive: true })
-const server = await preview({ preview: { host: '127.0.0.1', port: 14320, strictPort: true } })
-const origin = 'http://127.0.0.1:14320/'
+const port = Number(process.env.ABSENTA_UI_PORT ?? 14320)
+const server = await preview({ preview: { host: '127.0.0.1', port, strictPort: true } })
+const origin = 'http://127.0.0.1:' + port + '/'
 const browser = await chromium.launch()
 const people = [
   ['STAFF', 'staff', false, ['PM Unit', 'HR', 'GM']],
@@ -20,6 +23,7 @@ const people = [
   ['HR', 'hr', false, []],
   ['GM', 'gm', false, []],
 ]
+if (phase3) people.push(['PM2', 'pm', false, ['HR', 'GM']])
 const dimensions = [['desktop', 1440, 900], ['android', 390, 844]]
 const prefs = { inapp: true, windows: true, android: true }
 const balance = { quota: 12, used: 2, pending: 1, available: 9 }
@@ -83,6 +87,10 @@ async function mock(context, platform, leaveService) {
     if (pathname === '/auth/v1/verify') return body.token === '123456'
       ? send(tokens()) : send({ code: 'otp_expired', msg: 'Invalid OTP' }, 403)
     if (pathname === '/auth/v1/logout') return send(null)
+    if (phase3 && leaveService) {
+      const response = leaveService.route({ pathname, url, body, send, person, route, request })
+      if (response) return response
+    }
     if (pathname === '/rest/v1/employees') {
       return send([{
         id: '10000000-0000-4000-8000-00000000000' + (person[0] === 'ADMIN' ? '2' : '1'),
@@ -110,15 +118,17 @@ async function mock(context, platform, leaveService) {
       if (body) settings = { ...settings, ...body, updated_at: '2026-12-30T08:30:00Z' }
       return send(request.method() === 'PATCH' ? [settings] : settings)
     }
-    if (leaveService) {
+    if (!phase3 && leaveService) {
       const response = leaveService.route({ pathname, url, body, send, person, route, request })
       if (response) return response
     }
+    if (pathname.endsWith('/fn_delegation_workspace')) return send({ candidates: [], delegations: [] })
     if (pathname.endsWith('/fn_leave_calendar')) return send({ holidays: [], leaves: [] })
     throw new Error('Unexpected endpoint ' + pathname)
   })
 }
 
+let verifiedScreenshots = 0
 async function verifyLayout(page, filename, width, height) {
   await page.evaluate(() => document.fonts.ready)
   const findings = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
@@ -127,6 +137,7 @@ async function verifyLayout(page, filename, width, height) {
   const data = await page.screenshot({ path: path.join(output, filename + '.png'), animations: 'disabled' })
   assert.equal(data.readUInt32BE(16), width)
   assert.equal(data.readUInt32BE(20), height)
+  verifiedScreenshots++
 }
 
 async function login(page, code, password = passwordBefore, openProfile = true) {
@@ -150,12 +161,25 @@ try {
       }
       const context = await browser.newContext(contextOptions)
       const platform = device === 'android' ? 'android' : 'windows'
-      const leaveService = phase2 ? mockLeaveService() : undefined
+      const leaveService = phase3 ? mockReviewService() : phase2 ? mockLeaveService() : undefined
       await mock(context, platform, leaveService)
       const page = await context.newPage()
       const errors = []
       page.on('pageerror', error => errors.push(error.message))
-      const screenshot = (name, target = page) => verifyLayout(target, (phase2 ? 'f2-' : 'f1-') + device + '-' + name + '-' + theme, width, height)
+      const screenshot = (name, target = page) => verifyLayout(target, (phase3 ? 'f3-' : phase2 ? 'f2-' : 'f1-') + device + '-' + name + '-' + theme, width, height)
+
+      if (phase3) {
+        try {
+          await verifyReviewFlows({ page, origin, service: leaveService, screenshot, login })
+          assert.deepEqual(errors, [])
+          console.log('PASS ' + device + '/' + theme + ' T-08 through T-11 mock HTTP, axe WCAG AA, no horizontal overflow')
+        } finally {
+          await context.close()
+          assert.equal(leaveService.cleanup(), 0)
+          console.log('CLEANUP Playwright review fixtures = 0')
+        }
+        continue
+      }
 
       if (phase2) {
         const otherContext = await browser.newContext(contextOptions)
@@ -277,7 +301,7 @@ try {
       await context.close()
     }
   }
-  console.log((phase2 ? 20 : 24) + ' PNG verified in ' + output)
+  console.log(verifiedScreenshots + ' PNG verified in ' + output)
 } finally {
   await browser.close()
   await new Promise(resolve => server.httpServer.close(resolve))

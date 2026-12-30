@@ -1,0 +1,217 @@
+import { useEffect, useRef, useState } from 'react'
+import { Button, Card, Modal } from '../../components/ui'
+import { roleLabel, supabase } from '../../lib/account'
+import type { LedgerEntry } from '../../lib/leave-api'
+import { durationLabels, formatDay, formatDays, formatTime, LoadState, today, useLoad } from '../leave/shared'
+import { listHolidays, listJobs, listUnits, listWorkers, read, rpc, type Holiday, type Job, type Unit, type Worker } from './api'
+import { CheckField, formValue, FormInput, FormTextArea, SaveForm, SelectField, useMutation } from './fields'
+
+const masters = {
+  business_units: 'Bisnis Unit / Departemen', job_titles: 'Jabatan', employees: 'Karyawan', holidays: 'Kalender Libur',
+}
+type Master = keyof typeof masters
+type MasterRow = Unit | Job | Worker | Holiday
+type Section = Master | 'manual' | 'balance'
+type Data = { units: Unit[]; jobs: Job[]; workers: Worker[]; holidays: Holiday[] }
+
+export function HrAdmin() {
+  const [section, setSection] = useState<Section>('business_units')
+  const [notice, setNotice] = useState('')
+  const { data, error, reload } = useLoad('hr-admin-data', async signal => {
+    const [units, jobs, workers, holidays] = await Promise.all([listUnits(signal), listJobs(signal), listWorkers(signal), listHolidays(signal)])
+    return { units, jobs, workers, holidays }
+  })
+  const isMaster = Object.hasOwn(masters, section)
+  return <>
+    <div className="leave-heading"><h1>Administrasi HR</h1></div>
+    <nav className="review-admin-nav" aria-label="Menu administrasi HR">
+      {Object.entries({ ...masters, manual: 'Catat Manual', balance: 'Sesuaikan Saldo' }).map(([id, label]) =>
+        <Button key={id} variant="secondary" aria-pressed={id === section} onClick={() => { setSection(id as Section); setNotice('') }}>{label}</Button>)}
+      <a className="button button-secondary" href="#/pembatalan">Permintaan Pembatalan</a>
+    </nav>
+    {notice && <p className="review-notice" role="status">{notice}</p>}
+    {!data ? <LoadState error={error} reload={reload} /> : isMaster
+      ? <MasterSection key={section} kind={section as Master} data={data} saved={message => { setNotice(message); reload() }} />
+      : <BalanceTools key={section} data={data} manual={section === 'manual'} notify={setNotice} />}
+  </>
+}
+
+function MasterSection({ kind, data, saved }: { kind: Master; data: Data; saved: (notice: string) => void }) {
+  const [editing, setEditing] = useState<MasterRow | 'new' | null>(null)
+  const [deleting, setDeleting] = useState<Holiday | null>(null)
+  const [search, setSearch] = useState('')
+  const mutation = useMutation()
+  const rows = { business_units: data.units, job_titles: data.jobs, employees: data.workers, holidays: data.holidays }[kind]
+    .filter(row => ('full_name' in row ? row.full_name + ' ' + row.employee_code : row.name).toLowerCase().includes(search.trim().toLowerCase()))
+  const title = masters[kind]
+  return <Card className="review-card">
+    <div className="review-line"><h2>{title}</h2><Button onClick={() => setEditing('new')}>Tambah</Button></div>
+    {kind === 'employees' && <FormInput label="Cari karyawan" type="search" value={search} onChange={e => setSearch(e.target.value)} />}
+    {rows.length === 0 ? <p>Belum ada data yang cocok.</p> : <ul className="review-master-list">
+      {rows.map(row => <li key={row.id}>
+        <div><strong>{'full_name' in row ? row.full_name : row.name}</strong>
+          <p>{masterDetail(row, data)}</p></div>
+        <div className="form-actions">
+          <Button variant="secondary" onClick={() => setEditing(row)}
+            aria-label={'Ubah ' + ('full_name' in row ? row.full_name : row.name)}>Ubah</Button>
+          {'holiday_date' in row && <Button variant="secondary" onClick={() => setDeleting(row)}
+            aria-label={'Hapus ' + row.name}>Hapus</Button>}
+        </div>
+      </li>)}
+    </ul>}
+    {editing && <MasterDialog kind={kind} data={data} row={editing === 'new' ? undefined : editing}
+      close={() => setEditing(null)} saved={() => { setEditing(null); saved('Perubahan tersimpan.') }} />}
+    {deleting && <Modal title="Hapus hari libur" onClose={() => { if (!mutation.busy) setDeleting(null) }}>
+      <div className="account-form"><p>{deleting.name} · {formatDay(deleting.holiday_date)}</p>
+        {mutation.error && <p className="field-error" role="alert">{mutation.error}</p>}
+        <Button disabled={mutation.busy} onClick={async () => {
+          if (await mutation.run(async () => read(await supabase!.from('holidays').delete().eq('id', deleting.id).select('id').single()))) {
+            setDeleting(null); saved('Hari libur dihapus.')
+          }
+        }}>Hapus hari libur</Button>
+      </div>
+    </Modal>}
+  </Card>
+}
+
+function masterDetail(row: MasterRow, data: Data) {
+  if ('holiday_date' in row) return formatDay(row.holiday_date) + (row.is_joint_leave ? ' · Cuti bersama' : '')
+  const status = row.is_active ? 'Aktif' : 'Nonaktif'
+  if ('pm_employee_id' in row) return (data.workers.find(person => person.id === row.pm_employee_id)?.full_name ?? 'PM Unit belum ditunjuk') + ' · ' + status
+  if ('requires_am_approval' in row) return (row.requires_am_approval ? 'Kategori Admin' : 'Kategori Non-Admin') + ' · ' + status
+  return [row.employee_code, roleLabel[row.role], data.units.find(unit => unit.id === row.business_unit_id)?.name, status].filter(Boolean).join(' · ')
+}
+
+function MasterDialog({ kind, data, row, close, saved }: { kind: Master; data: Data; row?: MasterRow; close: () => void; saved: () => void }) {
+  const mutation = useMutation()
+  const worker = row && 'full_name' in row ? row : undefined
+  const unitRow = row && 'pm_employee_id' in row ? row : undefined
+  const job = row && 'requires_am_approval' in row ? row : undefined
+  const holiday = row && 'holiday_date' in row ? row : undefined
+  async function save(form: FormData) {
+    const name = formValue(form, 'name')
+    const is_active = form.has('active')
+    const payloads = {
+      business_units: { name, is_active, pm_employee_id: formValue(form, 'pm') || null },
+      job_titles: { name, is_active, requires_am_approval: form.has('requires-am') },
+      employees: {
+        full_name: name, is_active, employee_code: formValue(form, 'code'), email: formValue(form, 'email').toLowerCase(),
+        role: formValue(form, 'role'), assigned_am_id: formValue(form, 'am') || null,
+        business_unit_id: formValue(form, 'unit'), job_title_id: formValue(form, 'job'),
+      },
+      holidays: { name, holiday_date: formValue(form, 'date'), is_joint_leave: form.has('joint') },
+    }
+    const payload: Record<string, string | boolean | null> = payloads[kind]
+    if (row && kind === "employees") delete payload.email
+    const table = supabase!.from(kind)
+    const request = row ? table.update(payload).eq('id', row.id) : table.insert(payload)
+    read(await request.select('id').single())
+  }
+  const pms = data.workers.filter(person => (person.is_active && person.role === 'pm') || person.id === unitRow?.pm_employee_id)
+  const ams = data.workers.filter(person => ((person.is_active && person.role === 'am') || person.id === worker?.assigned_am_id) && person.id !== worker?.id)
+  return <Modal title={(row ? 'Ubah ' : 'Tambah ') + masters[kind]} onClose={() => { if (!mutation.busy) close() }}>
+    <SaveForm mutation={mutation} save={save} onSaved={saved}>
+      <FormInput label={kind === 'employees' ? 'Nama lengkap' : 'Nama'} name="name"
+        defaultValue={row && 'name' in row ? row.name : worker?.full_name} autoComplete="off" required />
+      {kind === 'business_units' && <SelectField label="PM Unit" name="pm" defaultValue={unitRow?.pm_employee_id ?? ''}>
+        <option value="">Belum ditunjuk</option>
+        {pms.map(person => <option key={person.id} value={person.id}>{person.full_name}</option>)}
+      </SelectField>}
+      {kind === 'job_titles' && <CheckField name="requires-am" label="Butuh persetujuan AM" defaultChecked={job?.requires_am_approval} />}
+      {kind === 'employees' && <>
+        <FormInput label="ID Karyawan" name="code" defaultValue={worker?.employee_code} autoComplete="off" required />
+        <FormInput label="Email kerja" name="email" type="email" defaultValue={worker?.email} autoComplete="off" readOnly={!!worker} required />
+        <SelectField label="Peran" name="role" required defaultValue={worker?.role ?? 'staff'}>
+          {Object.entries(roleLabel).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </SelectField>
+        <SelectField label="Bisnis Unit" name="unit" defaultValue={worker?.business_unit_id ?? ''} required>
+          <option value="">Pilih Bisnis Unit</option>
+          {data.units.filter(unit => unit.is_active || unit.id === worker?.business_unit_id).map(unit =>
+            <option key={unit.id} value={unit.id}>{unit.name}</option>)}
+        </SelectField>
+        <SelectField label="Jabatan" name="job" defaultValue={worker?.job_title_id ?? ''} required>
+          <option value="">Pilih jabatan</option>
+          {data.jobs.filter(item => item.is_active || item.id === worker?.job_title_id).map(item =>
+            <option key={item.id} value={item.id}>{item.name}</option>)}
+        </SelectField>
+        <SelectField label="AM" name="am" defaultValue={worker?.assigned_am_id ?? ''}>
+          <option value="">Ikuti pengaturan perusahaan</option>
+          {ams.map(person => <option key={person.id} value={person.id}>{person.full_name}</option>)}
+        </SelectField>
+      </>}
+      {kind === 'holidays' ? <>
+        <FormInput label="Tanggal libur" name="date" type="date" defaultValue={holiday?.holiday_date} required />
+        <CheckField name="joint" label="Cuti bersama" defaultChecked={holiday?.is_joint_leave} />
+      </> : <CheckField name="active" label="Aktif" defaultChecked={row && 'is_active' in row ? row.is_active : true} />}
+    </SaveForm>
+  </Modal>
+}
+
+function BalanceTools({ data, manual, notify }: { data: Data; manual: boolean; notify: (value: string) => void }) {
+  const [employee, setEmployee] = useState('')
+  const [year, setYear] = useState(today().slice(0, 4))
+  const [revision, setRevision] = useState(0)
+  const request = useRef<{ signature: string; id: string } | null>(null)
+  const mutation = useMutation()
+  const ledger = useLoad(employee + '/' + year + '/' + revision, async signal => {
+    if (manual || !employee || !/^[1-9]\d{3}$/.test(year)) return []
+    return read<LedgerEntry[]>(await supabase!.from('leave_balance_ledger')
+      .select('id,entry_type,delta_days,balance_after,description,created_at').eq('employee_id', employee)
+      .eq('year', year).order('id', { ascending: false }).limit(25).abortSignal(signal))
+  })
+  useEffect(() => { notify('') }, [employee, year])
+  async function save(form: FormData) {
+    const p_employee = formValue(form, 'employee')
+    if (!manual) {
+      await rpc('fn_record_balance', { p_employee, p_year: Number(year), p_entry_type: 'hr_adjustment',
+        p_delta: Number(formValue(form, 'delta')), p_description: formValue(form, 'reason') })
+      return
+    }
+    const params = { p_employee, p_start: formValue(form, 'start'), p_end: formValue(form, 'end'),
+      p_duration: formValue(form, 'duration'), p_note: formValue(form, 'note') }
+    const signature = JSON.stringify(params)
+    if (request.current?.signature !== signature) request.current = { signature, id: crypto.randomUUID() }
+    await rpc('fn_record_manual_leave', { p_id: request.current.id, ...params })
+  }
+  return <>
+    <Card className="review-card"><h2>{manual ? 'Catat Manual' : 'Sesuaikan Saldo'}</h2>
+      <SaveForm key={revision} mutation={mutation} save={save} label={manual ? 'Catat cuti' : 'Simpan penyesuaian'}
+        onSaved={() => {
+          request.current = null
+          setRevision(value => value + 1)
+          notify(manual ? 'Cuti tahunan tercatat.' : 'Penyesuaian saldo tercatat.')
+        }}>
+        <SelectField label="Karyawan" name="employee" value={employee} onChange={event => setEmployee(event.target.value)} required>
+          <option value="">Pilih karyawan</option>
+          {data.workers.filter(worker => !manual || worker.is_active).map(worker =>
+            <option key={worker.id} value={worker.id}>{worker.full_name} · {worker.employee_code}</option>)}
+        </SelectField>
+        {manual ? <>
+          <div className="review-grid">
+            <FormInput label="Tanggal mulai" name="start" type="date" required />
+            <FormInput label="Tanggal selesai" name="end" type="date" required />
+          </div>
+          <SelectField label="Durasi" name="duration" required>
+            {Object.entries(durationLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </SelectField>
+          <FormTextArea label="Catatan" id="manual-note" name="note" required />
+        </> : <>
+          <div className="review-grid">
+            <FormInput label="Tahun" name="year" type="number" min={1900} max={9999} value={year}
+              onChange={event => setYear(event.target.value)} required />
+            <FormInput label="Perubahan saldo" name="delta" type="number" step={0.5} required aria-describedby="balance-help" />
+          </div>
+          <p id="balance-help">Masukkan angka positif untuk menambah atau angka negatif untuk mengurangi saldo.</p>
+          <FormTextArea label="Alasan penyesuaian" id="balance-reason" name="reason" required />
+        </>}
+      </SaveForm>
+    </Card>
+    {!manual && employee && /^[1-9]\d{3}$/.test(year) && <Card className="review-card"><h2>Buku Besar Saldo</h2>
+      {ledger.data ? ledger.data.length === 0 ? <p>Belum ada mutasi pada tahun ini.</p> :
+        <ul className="review-timeline">{ledger.data.map(entry => <li key={entry.id}>
+          <strong>{entry.description ?? 'Mutasi saldo'}</strong>
+          <p>{formatTime(entry.created_at)} · {entry.delta_days > 0 ? '+' : ''}{formatDays(entry.delta_days)} · Saldo {formatDays(entry.balance_after)}</p>
+        </li>)}</ul> : <LoadState error={ledger.error} reload={ledger.reload} />}
+    </Card>}
+  </>
+}

@@ -6,6 +6,7 @@ import { createServer } from 'node:net'
 import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import pg from 'pg'
+import { checkApprovals } from './check-sql-approvals.mjs'
 
 const pgBin = process.env.ABSENTA_PG_BIN
 const asAuth = async (client, user, callback) => {
@@ -28,6 +29,7 @@ const checks = []
 const pass = name => { checks.push(name); console.log('PASS ' + name) }
 const readSql = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const tables = [
+  'app_settings','leave_calendar_revision',
   'public_otp_codes','device_tokens','notifications','audit_logs','leave_balance_ledger',
   'leave_approvals','leave_requests','approver_delegations','holidays','employees','business_units','job_titles',
 ]
@@ -112,11 +114,12 @@ try {
   await exec(readSql('../supabase/migrations/0002_absenta_accounts.sql'))
   if (pgBin) await exec('create publication supabase_realtime for table public.leave_requests')
   await exec(readSql('../supabase/migrations/0003_absenta_leave_calendar.sql'))
+  await exec(readSql('../supabase/migrations/0004_absenta_approvals_hr.sql'))
   await exec(readSql('../supabase/seed.sql'))
   await exec(readSql('../supabase/seed.sql'))
   assert.equal(await scalar(conn, "select count(*)::int as value from pg_tables where schemaname='public' and rowsecurity"), 14)
   assert.equal(await scalar(conn, "select approval_mode || '/' || require_otp_public_balance::text || '/' || default_annual_quota as value from public.app_settings"), 'parallel/true/12.0')
-  pass('Three migrations, 14 RLS tables, seed idempotence')
+  pass('Four migrations, 14 RLS tables, seed idempotence')
   if (pgBin) {
     const publication = await conn.query("select tablename from pg_publication_tables where pubname='supabase_realtime' order by 1")
     assert.deepEqual(publication.rows, [{ tablename: 'leave_calendar_revision' }])
@@ -359,6 +362,10 @@ try {
   assert.equal(await scalar(conn,'select count(*)::int as value from public.leave_balance_ledger where reference_request_id=$1',[sequential]),0)
   pass('Sequential order, delegation, rejection and no deduction')
 
+  await asAuth(conn,people.pm,c => c.query('update public.approver_delegations set is_active=false'))
+  await asAuth(conn,people.hr,c => c.query("update public.app_settings set approval_mode='parallel'"))
+  await checkApprovals({ conn, db, asAuth, scalar, people, year, date, job, submit, decide, approval, cancel, pass })
+
   assert.equal(await scalar(conn,`select bool_and(absenta_private.balance(total.employee_id,total.year)=total.delta) as value from
     (select employee_id,year,sum(delta_days) as delta from public.leave_balance_ledger group by 1,2) total`),true)
   await assert.rejects(() => conn.query('update public.leave_balance_ledger set balance_after=0'),{code:'42501'})
@@ -418,13 +425,11 @@ try {
       await exec(`begin;
         alter table public.leave_balance_ledger disable trigger ledger_append_only;
         alter table public.audit_logs disable trigger audit_append_only;
-        truncate ${tables.map(table => 'public.' + table).join(',')},auth.sessions,auth.users,public.app_settings,storage.objects;
-        update public.leave_calendar_revision set revision = 0;
+        truncate ${tables.map(table => 'public.' + table).join(',')},auth.sessions,auth.users,storage.objects,storage.buckets;
         alter table public.leave_balance_ledger enable trigger ledger_append_only;
         alter table public.audit_logs enable trigger audit_append_only;
-        insert into public.app_settings(id) values (1);
         commit;`)
-      for (const table of [...tables.map(table=>'public.'+table),'auth.users','auth.sessions','storage.objects']) {
+      for (const table of [...tables.map(table=>'public.'+table),'auth.users','auth.sessions','storage.objects','storage.buckets']) {
         const count = await scalar(conn,'select count(*)::int as value from '+table)
         assert.equal(count,0,table)
         console.log('CLEANUP ' + table + ' = ' + count)

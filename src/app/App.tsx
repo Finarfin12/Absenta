@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { LogIn, Settings as SettingsIcon, UserRound } from 'lucide-react'
+import { reviewTitles, type ReviewPage } from './LeaveNav'
 import { BrandMark } from './Brand'
 import { useTheme } from './theme'
 import { Home } from '../features/public-home/Home'
@@ -11,16 +12,29 @@ import { Button, Card, Toast } from '../components/ui'
 import { loadProfile, registerDevice, supabase, type Profile as Employee } from '../lib/account'
 
 const LeavePages = lazy(() => import('../features/leave/LeavePages').then(module => ({ default: module.LeavePages })))
+const ReviewPages = lazy(() => import('../features/review/ReviewPages').then(module => ({ default: module.ReviewPages })))
 const leaveTitles = { account: 'Beranda', apply: 'Ajukan cuti', requests: 'Cuti saya', balance: 'Riwayat saldo' }
-const titles = { home: '', ...leaveTitles, settings: 'Pengaturan', login: 'Masuk', recover: 'Lupa kata sandi', profile: 'Profil' }
+const titles = { home: '', ...leaveTitles, ...reviewTitles, settings: 'Pengaturan', login: 'Masuk', recover: 'Lupa kata sandi', profile: 'Profil' }
 const requestRoute = /^#\/cuti-saya\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(\/ubah)?$/i
+const reviewRequestRoute = /^#\/(persetujuan|pembatalan)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i
+
+function isReviewPage(page: keyof typeof titles): page is ReviewPage {
+  return Object.hasOwn(reviewTitles, page)
+}
+
 function isLeavePage(page: keyof typeof titles): page is LeavePage {
   return Object.hasOwn(leaveTitles, page)
 }
 
 function readPage(location: string): keyof typeof titles {
   if (requestRoute.test(location)) return 'requests'
+  const review = reviewRequestRoute.exec(location)
+  if (review) return review[1].toLowerCase() === 'pembatalan' ? 'cancellations' : 'reviews'
   switch (location) {
+    case '#/persetujuan': return 'reviews'
+    case '#/administrasi': return 'admin'
+    case '#/pembatalan': return 'cancellations'
+    case '#/laporan': return 'reports'
     case '#/pengaturan': return 'settings'
     case '#/masuk': return 'login'
     case '#/lupa-kata-sandi': return 'recover'
@@ -38,7 +52,8 @@ export function App() {
   const [location, setLocation] = useState(window.location.hash)
   const page = readPage(location)
   const requestMatch = requestRoute.exec(location)
-  const title = requestMatch ? requestMatch[2] ? 'Ubah pengajuan' : 'Detail Pengajuan' : titles[page]
+  const reviewMatch = reviewRequestRoute.exec(location)
+  const title = reviewMatch ? 'Detail pengajuan' : requestMatch ? requestMatch[2] ? 'Ubah pengajuan' : 'Detail Pengajuan' : titles[page]
   const [account, setAccount] = useState<{ profile: Employee; device: string } | null>(null)
   const [checking, setChecking] = useState(!!supabase)
   const [accountError, setAccountError] = useState('')
@@ -187,7 +202,12 @@ export function App() {
       <LeavePages key={account.profile.id} page={page} employee={account.profile.id}
         role={account.profile.role} requestId={requestMatch?.[1]} editing={!!requestMatch?.[2]} />
     </Suspense>}
-    {(page === 'profile' || isLeavePage(page)) && !account &&
+    {isReviewPage(page) && account && <Suspense fallback={<main id="main" className="leave-shell" tabIndex={-1}>
+      <h1>{title}</h1><p role="status">Memuat halaman?</p>
+    </main>}>
+      <ReviewPages key={account.profile.id + account.profile.role} page={page} role={account.profile.role} requestId={reviewMatch?.[2]} />
+    </Suspense>}
+    {(page === 'profile' || isLeavePage(page) || isReviewPage(page)) && !account &&
       <main id="main" className="home-shell" tabIndex={-1}>
         <Card className="home-card" aria-labelledby="profile-loading"><h1 id="profile-loading">{title}</h1>
           {checking ? <p role="status">Memuat profil…</p> :

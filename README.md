@@ -2,6 +2,8 @@
 
 Absenta is an annual-leave application for Windows and Android. It supports public balance lookup, employee sign-in, profiles, and account settings. Signed-in employees can request full or half-day leave, edit or cancel eligible requests, view the balance ledger, and follow their team's leave and holidays on the calendar.
 
+Phase 3 adds reviewer queues and decisions, HR master data and balance operations, delegation, emergency overrides, the GM leave summary, and the HR report. The report period uses the leave start date and totals the stored working days of matching requests. Download Excel, CSV, or PDF from the preview. Tauri opens the native file picker and the browser uses its downloads workflow. Creating an employee record in HR requires a separate trusted Supabase Auth link before the employee can sign in.
+
 ## Run locally
 
 ```powershell
@@ -30,6 +32,7 @@ cargo check --locked --manifest-path src-tauri/Cargo.toml
 npx playwright install chromium
 node scripts/check-ui.mjs
 node scripts/check-ui.mjs .qa/screenshots/fase-2 --phase2
+node scripts/check-ui.mjs .qa/screenshots/fase-3 --phase3
 ```
 
 The SQL test uses in-memory PGlite by default. Set `$env:ABSENTA_PG_BIN` to the PostgreSQL 18 `bin` directory to also verify concurrent approvals and the calendar publication with native PostgreSQL. The runner starts a temporary loopback-only cluster, checks the cleanup counts, and stops the cluster. Playwright serves the production build, mocks Supabase HTTP and WebSocket traffic, checks WCAG AA with axe, and saves screenshots under `.qa/screenshots` by default. Pass another directory as the first argument to change the destination. These checks send zero emails.
@@ -45,6 +48,7 @@ The SQL test uses in-memory PGlite by default. Set `$env:ABSENTA_PG_BIN` to the 
 | `supabase/migrations/0001_absenta_core.sql` | 13 tables, calendar projection, scoped RLS, and transactional leave RPCs |
 | `supabase/migrations/0002_absenta_accounts.sql` | Account preferences, device session revocation, and service-only public balance RPCs |
 | `supabase/migrations/0003_absenta_leave_calendar.sql` | Pending edits, leave preview and balance RPCs, private attachment policies, and the Realtime calendar revision |
+| `supabase/migrations/0004_absenta_approvals_hr.sql` | Reviewer workspace, delegation, emergency overrides, manual leave, executive summary, and HR reporting |
 | `supabase/functions/public-balance-check/index.ts` | Public balance, employee-code sign-in, and password recovery |
 | `supabase/seed.sql` | Single company settings row, with Parallel mode, public balance OTP enabled, and 12-day annual quota |
 | `_legacy_prototype` | Archived original prototype |
@@ -57,4 +61,4 @@ Phase 2 requires migration `0003_absenta_leave_calendar.sql` on a Supabase datab
 
 [Design system](docs/Design-System.md) · [Indonesian README](README.id.md)
 
-[Phase 1 test report](docs/Hasil-Uji-Fase-1.md) · [Phase 2 test report](docs/Hasil-Uji-Fase-2.md)
+[Phase 1 test report](docs/Hasil-Uji-Fase-1.md) · [Phase 2 test report](docs/Hasil-Uji-Fase-2.md) ? [Phase 3 test report](docs/Hasil-Uji-Fase-3.md)

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { ArrowLeft, CalendarDays, Download, FileText, History, Plus } from 'lucide-react'
+import { ArrowLeft, Download, Plus } from 'lucide-react'
+import { LeaveNav } from '../../app/LeaveNav'
 import { Button, Card, Modal } from '../../components/ui'
 import { supabase } from '../../lib/account'
 import type { EmployeeRole } from '../../lib/leave'
@@ -14,11 +15,6 @@ const leaveTitles = {
   account: 'Beranda', apply: 'Ajukan cuti', requests: 'Cuti saya', balance: 'Riwayat saldo',
 }
 export type LeavePage = keyof typeof leaveTitles
-const links = [
-  ['account', '#/beranda', CalendarDays],
-  ['requests', '#/cuti-saya', FileText],
-  ['balance', '#/riwayat-saldo', History],
-] as const
 const approvalLabels = { am: 'AM', pm: 'PM Unit', hr: 'HR', gm: 'GM' }
 const decisionLabels = { pending: 'Menunggu', approved: 'Disetujui', rejected: 'Ditolak' }
 
@@ -26,11 +22,7 @@ export function LeavePages({ page, employee, role, requestId, editing }: {
   page: LeavePage; employee: string; role: EmployeeRole; requestId?: string; editing: boolean
 }) {
   return <main id="main" className="leave-shell" tabIndex={-1}>
-    <nav aria-label="Navigasi cuti" className="leave-nav">
-      {links.map(([id, href, Icon]) => <a key={id} href={href} aria-current={page === id ? 'page' : undefined}>
-        <Icon size={17} aria-hidden="true" />{leaveTitles[id]}
-      </a>)}
-    </nav>
+    <LeaveNav page={page} role={role} />
     {page === 'account' && <Calendar role={role} />}
     {page === 'apply' && <LeaveForm employee={employee} />}
     {page === 'requests' && (requestId ? <Detail key={requestId} employee={employee} id={requestId} editing={editing} /> : <Requests employee={employee} />)}

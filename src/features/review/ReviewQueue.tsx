@@ -1,0 +1,168 @@
+import { useState, type FormEvent } from 'react'
+import { Badge, Button, Card, Modal } from '../../components/ui'
+import { supabase } from '../../lib/account'
+import type { EmployeeRole } from '../../lib/leave'
+import { leaveBucket } from '../../lib/leave-api'
+import { dateRange, displayStatus, durationLabels, formatDays, formatTime, LoadState, StatusBadge, TextArea, useLoad } from '../leave/shared'
+import { read, rpc, type ReviewApproval, type ReviewRow, type Summary } from './api'
+import { useMutation } from './fields'
+
+const labels = { pm: 'PM Unit', am: 'AM', hr: 'HR', gm: 'GM' }
+const decisions = { pending: 'Menunggu', approved: 'Disetujui', rejected: 'Ditolak' }
+type Decision = { approval: ReviewApproval; decision: 'approved' | 'rejected'; override: boolean }
+
+export function ReviewQueue({ role, requestId, cancellations }: { role: EmployeeRole; requestId?: string; cancellations: boolean }) {
+  const base = cancellations ? '#/pembatalan' : '#/persetujuan'
+  const { data, error, reload } = useLoad(base + (requestId ?? ''), signal =>
+    rpc<ReviewRow[]>('fn_review_workspace', { p_request: requestId ?? null, p_cancellations: cancellations }, signal))
+  if (requestId) return <>
+    <a className="button button-secondary review-back" href={base}>Kembali ke antrean</a>
+    {!data ? <LoadState error={error} reload={reload} /> : data[0]
+      ? <ReviewDetail row={data[0]} cancellations={cancellations} reload={reload} />
+      : <p>Pengajuan ini tidak tersedia di antrean.</p>}
+  </>
+  return <>
+    <div className="leave-heading">
+      <h1>{cancellations ? 'Permintaan pembatalan' : 'Antrean persetujuan'}</h1>
+      <Button variant="secondary" onClick={reload}>Muat ulang</Button>
+    </div>
+    {role === 'hr' && <a className="button button-secondary review-back" href={cancellations ? '#/persetujuan' : '#/pembatalan'}>
+      {cancellations ? 'Antrean persetujuan' : 'Permintaan pembatalan'}
+    </a>}
+    {role === 'gm' && <GmSummary />}
+    <Card className="leave-list" aria-label={cancellations ? 'Daftar pembatalan' : 'Daftar antrean persetujuan'}>
+      {!data ? <div className="leave-empty"><LoadState error={error} reload={reload} /></div>
+        : data.length === 0 ? <p className="leave-empty">Belum ada pengajuan dalam antrean.</p>
+        : <ul>{data.map(row => <li key={row.id}>
+          <a className="leave-request-link review-row" href={base + '/' + row.id}>
+            <div><strong>{row.employee_name}</strong><p>{row.unit_name} · {row.request_code}</p>
+              <p>{dateRange(row.start_date, row.end_date)} · {formatDays(row.working_days)}</p></div>
+            <div className="review-badges"><StatusBadge status={row.status} />
+              {row.approvals.some(a => a.delegated) && <Badge>Delegasi</Badge>}
+              {row.approvals.filter(a => a.on_leave).map(a => <Badge key={a.id} tone="warning">{a.role.toUpperCase()} sedang cuti</Badge>)}
+            </div>
+          </a>
+        </li>)}</ul>}
+    </Card>
+  </>
+}
+
+function GmSummary() {
+  const { data, error, reload } = useLoad('gm-leave-summary', signal => rpc<Summary>('fn_gm_leave_summary', {}, signal))
+  return <Card className="review-card">
+    <h2>Ringkasan cuti</h2>
+    {data ? <dl className="review-metrics">
+      <div><dt>Pengajuan menunggu</dt><dd>{data.pending}</dd></div>
+      <div><dt>Karyawan cuti hari ini</dt><dd>{data.on_leave_today}</dd></div>
+      <div><dt>Hari kerja dari cuti yang dimulai bulan ini</dt><dd>{formatDays(data.approved_days_this_month)}</dd></div>
+    </dl> : <LoadState error={error} reload={reload} />}
+  </Card>
+}
+
+function ReviewDetail({ row, cancellations, reload }: { row: ReviewRow; cancellations: boolean; reload: () => void }) {
+  const [decision, setDecision] = useState<Decision | null>(null)
+  const [cancel, setCancel] = useState<boolean | null>(null)
+  const [attachmentError, setAttachmentError] = useState('')
+  async function attachment() {
+    try {
+      const file = read(await supabase!.storage.from(leaveBucket).download(row.attachment_path!))
+      const { downloadBlob } = await import('./download')
+      await downloadBlob(file, row.request_code + '.' + row.attachment_path!.split('.').pop())
+    } catch { setAttachmentError('Lampiran belum bisa diunduh.') }
+  }
+  return <>
+    <div className="leave-heading"><div><h1>Detail pengajuan</h1><p>{row.request_code}</p></div>
+      <StatusBadge status={displayStatus(row.status, row.end_date)} /></div>
+    <Card className="review-card">
+      <h2>{row.employee_name}</h2>
+      <dl className="identity-list">
+        <div><dt>Bisnis Unit</dt><dd>{row.unit_name}</dd></div>
+        <div><dt>Tanggal cuti</dt><dd>{dateRange(row.start_date, row.end_date)}</dd></div>
+        <div><dt>Durasi</dt><dd>{durationLabels[row.duration_type]} · {formatDays(row.working_days)}</dd></div>
+        <div><dt>Alasan cuti</dt><dd>{row.reason}</dd></div>
+        {row.cancel_reason && <div><dt>Alasan pembatalan</dt><dd>{row.cancel_reason}</dd></div>}
+      </dl>
+      {row.attachment_path && <div><Button variant="secondary" onClick={() => void attachment()}>Unduh lampiran</Button>
+        {attachmentError && <p className="field-error" role="alert">{attachmentError}</p>}</div>}
+    </Card>
+    <Card className="review-card">
+      <h2>Linimasa persetujuan</h2>
+      {row.approvals.length === 0 ? <p>Cuti langsung tercatat.</p> : <ol className="review-timeline">
+        {row.approvals.map(approval => <li key={approval.id}>
+          <div className="review-line"><strong>{labels[approval.role]} · {approval.assigned_name}</strong>
+            <Badge tone={approval.status === 'approved' ? 'success' : approval.status === 'pending' ? 'warning' : 'accent'}>
+              {decisions[approval.status]}
+            </Badge></div>
+          {approval.action_type === 'delegated' && <p>{approval.acted_name} atas nama {approval.assigned_name}</p>}
+          {approval.action_type?.endsWith('_override') && <p>{approval.acted_name} mengambil alih keputusan</p>}
+          {approval.acted_at && <p>{formatTime(approval.acted_at)}</p>}
+          {approval.note && <p>{approval.note}</p>}
+          {approval.delegated && <Badge>Delegasi</Badge>}
+          {approval.on_leave && <Badge tone="warning">{approval.role.toUpperCase()} sedang cuti</Badge>}
+          {approval.can_decide && <div className="form-actions">
+            <Button onClick={() => setDecision({ approval, decision: 'approved', override: false })}>Setujui</Button>
+            <Button variant="secondary" onClick={() => setDecision({ approval, decision: 'rejected', override: false })}>Tolak</Button>
+          </div>}
+          {approval.can_override && <Button variant="secondary" onClick={() =>
+            setDecision({ approval, decision: 'approved', override: true })}>Ambil alih keputusan</Button>}
+        </li>)}
+      </ol>}
+      {cancellations && row.status === 'cancel_requested' && <div className="form-actions">
+        <Button onClick={() => setCancel(true)}>Setujui pembatalan</Button>
+        <Button variant="secondary" onClick={() => setCancel(false)}>Tolak pembatalan</Button>
+      </div>}
+    </Card>
+    {decision && <DecisionDialog decision={decision} close={() => setDecision(null)} done={reload} />}
+    {cancel !== null && <CancellationDialog id={row.id} approve={cancel} close={() => setCancel(null)} done={() => {
+      window.location.hash = '#/pembatalan'
+    }} />}
+  </>
+}
+
+function DecisionDialog({ decision, close, done }: { decision: Decision; close: () => void; done: () => void }) {
+  const mutation = useMutation()
+  const [note, setNote] = useState('')
+  const [invalid, setInvalid] = useState(false)
+  const [value, setValue] = useState(decision.decision)
+  const required = decision.override || decision.decision === 'rejected'
+  const title = decision.override ? 'Ambil alih keputusan' : decision.decision === 'approved' ? 'Setujui pengajuan' : 'Tolak pengajuan'
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (required && !note.trim()) {
+      setInvalid(true)
+      document.getElementById('review-note')?.focus()
+      return
+    }
+    if (await mutation.run(() => rpc('fn_decide_leave', {
+      p_approval: decision.approval.id, p_decision: value, p_note: note.trim() || null, p_override: decision.override,
+    }))) { close(); done() }
+  }
+  return <Modal title={title} onClose={() => { if (!mutation.busy) close() }}>
+    <form className="account-form review-form" noValidate onSubmit={submit}>
+      {decision.override && <fieldset className="review-options" disabled={mutation.busy}><legend>Keputusan</legend>
+        <label className="review-check"><input type="radio" name="decision" checked={value === 'approved'}
+          onChange={() => setValue('approved')} />Setujui</label>
+        <label className="review-check"><input type="radio" name="decision" checked={value === 'rejected'}
+          onChange={() => setValue('rejected')} />Tolak</label>
+      </fieldset>}
+      <TextArea id="review-note" label={decision.override ? 'Alasan ambil alih' : required ? 'Alasan penolakan' : 'Catatan'}
+        required={required} value={note} onChange={event => { setNote(event.target.value); setInvalid(false) }}
+        error={invalid ? 'Isi alasan keputusan.' : undefined} disabled={mutation.busy} />
+      {mutation.error && <p className="field-error" role="alert">{mutation.error}</p>}
+      <Button type="submit" disabled={mutation.busy}>{mutation.busy ? 'Menyimpan…' : 'Simpan keputusan'}</Button>
+    </form>
+  </Modal>
+}
+
+function CancellationDialog({ id, approve, close, done }: { id: string; approve: boolean; close: () => void; done: () => void }) {
+  const mutation = useMutation()
+  return <Modal title={approve ? 'Setujui pembatalan' : 'Tolak pembatalan'} onClose={() => { if (!mutation.busy) close() }}>
+    <div className="account-form">
+      <p>{approve ? 'Hari cuti yang dipotong akan dikembalikan ke saldo.' : 'Cuti yang sudah disetujui tetap berlaku.'}</p>
+      {mutation.error && <p className="field-error" role="alert">{mutation.error}</p>}
+      <Button disabled={mutation.busy} onClick={async () => {
+        if (await mutation.run(() => rpc('fn_decide_leave_cancellation', { p_request: id, p_approve: approve }))) { close(); done() }
+      }}>{mutation.busy ? 'Menyimpan…' : 'Simpan keputusan'}</Button>
+    </div>
+  </Modal>
+}

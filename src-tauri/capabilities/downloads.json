@@ -1,0 +1,11 @@
+{
+  "identifier": "downloads",
+  "description": "Save downloads to a user-selected destination",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "dialog:allow-save",
+    "fs:allow-write-file"
+  ]
+}

@@ -1,7 +1,10 @@
+import { lazy, Suspense } from 'react'
 import { GitPullRequest, UserRound } from 'lucide-react'
 import { Card } from '../../components/ui'
 import { roleLabel, type Profile as EmployeeProfile } from '../../lib/account'
 import { buildApprovalChain, type Approver } from '../../lib/leave'
+
+const Delegations = lazy(() => import('../review/Delegations').then(module => ({ default: module.Delegations })))
 
 const approverLabels: Record<Approver, string> = { am: 'AM', pm: 'PM Unit', hr: 'HR', gm: 'GM' }
 
@@ -31,6 +34,9 @@ export function Profile({ employee }: { employee: EmployeeProfile }) {
             {approverLabels[approver]}
           </li>)}</ul>}
       </Card>
+      {(employee.role === 'pm' || employee.role === 'am') && <Suspense fallback={<p role="status">Memuat delegasi?</p>}>
+        <Delegations key={employee.id} />
+      </Suspense>}
     </div>
   </main>
 }
