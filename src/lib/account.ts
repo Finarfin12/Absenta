@@ -60,7 +60,7 @@ export async function loadProfile(authId: string) {
   if (!supabase) throw new Error('Layanan akun belum tersedia.')
   const [profile, admin] = await Promise.all([
     supabase.from('employees')
-      .select('id,full_name,employee_code,role,notification_preferences,job_titles(name,requires_am_approval),business_units!employees_business_unit_id_fkey(name)')
+      .select('id,full_name,employee_code,role,notification_preferences,job_titles!employees_job_title_id_fkey(name,requires_am_approval),business_units!employees_business_unit_id_fkey(name)')
       .eq('auth_user_id', authId).maybeSingle().overrideTypes<Omit<Profile, 'isSuperAdmin'>, { merge: false }>(),
     supabase.rpc('fn_my_super_admin'),
   ])
