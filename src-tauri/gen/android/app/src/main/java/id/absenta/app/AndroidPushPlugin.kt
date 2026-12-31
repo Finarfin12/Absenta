@@ -21,6 +21,7 @@ class AndroidPushPlugin(private val host: Activity) : Plugin(host) {
     private var web: WebView? = null
     private var pending: JSObject? = null
     private val requestPattern = Regex("^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
+    private val directTypes = setOf("app_update", "holiday_announcement")
 
     override fun load(webView: WebView) {
         web = webView
@@ -34,14 +35,16 @@ class AndroidPushPlugin(private val host: Activity) : Plugin(host) {
     }
 
     private fun capture(intent: Intent?) {
-        val requestId = intent?.getStringExtra("request_id") ?: return
-        if (!requestPattern.matches(requestId)) return
+        val type = intent?.getStringExtra("type") ?: ""
+        val requestId = intent?.getStringExtra("request_id") ?: ""
+        val validRequest = requestPattern.matches(requestId)
+        if (!validRequest && type !in directTypes) return
         pending = JSObject().apply {
-            put("request_id", requestId)
-            put("type", intent.getStringExtra("type") ?: "")
+            put("request_id", if (validRequest) requestId else "")
+            put("type", type)
         }
-        intent.removeExtra("request_id")
-        intent.removeExtra("type")
+        intent?.removeExtra("request_id")
+        intent?.removeExtra("type")
     }
 
     override fun onNewIntent(intent: Intent) {

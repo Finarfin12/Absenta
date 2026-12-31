@@ -10,6 +10,8 @@ Migrasi `0009_flexible_approver_routing.sql` mendukung penunjukan PM unit bisnis
 
 Rilis `0.1.7` menambahkan cache profil lokal 30 hari (`absenta.account-cache.v1`) agar sesi langsung pulih tanpa meminta login ulang saat aplikasi ditutup dan dibuka lagi, penyegaran token otomatis sebelum logout saat token akses kedaluwarsa, ketahanan terhadap gangguan jaringan sesaat, serta perbaikan relasi `employees_job_title_id_fkey` saat memuat profil.
 
+Rilis `0.1.8` (dengan migrasi `0010_clear_read_notifications.sql`) menambahkan deep-link klik/tap penuh untuk notifikasi pembaruan (`#/pengaturan`) dan pengumuman libur (`#/beranda`) di Pusat Notifikasi, Push Android, dan Toast Windows, deduplikasi badge notifikasi pembaruan, tombol Hapus yang dibaca, banner status offline halus, perluasan pencarian karyawan HR (jabatan, bisnis unit, peran), serta perbaikan typo teks loading.
+
 Fase 5 menambahkan MCP Absenta dengan tujuh tool untuk membaca data cuti dan mengelola cuti pribadi. Kontrak yang sama tersedia melalui Streamable HTTP dan stdio lokal. Lihat [panduan MCP](mcp-server/README.md) untuk pemasangan dan prasyarat OAuth.
 
 ## Jalankan secara lokal

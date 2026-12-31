@@ -17,6 +17,22 @@ type MasterRow = Unit | Job | Worker | Holiday
 type Section = Master | 'manual' | 'balance'
 type Data = { units: Unit[]; jobs: Job[]; workers: Worker[]; holidays: Holiday[] }
 
+export function matchesWorkerSearch(worker: Worker, data: Pick<Data, 'units' | 'jobs'>, query: string): boolean {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return true
+  const jobName = data.jobs.find(item => item.id === worker.job_title_id)?.name ?? ''
+  const unitName = data.units.find(item => item.id === worker.business_unit_id)?.name ?? ''
+  const haystack = [
+    worker.full_name,
+    worker.employee_code,
+    jobName,
+    unitName,
+    worker.role,
+    roleLabel[worker.role] ?? '',
+  ].join(' ').toLowerCase()
+  return haystack.includes(needle)
+}
+
 export function HrAdmin({ canManageAdmin }: { canManageAdmin: boolean }) {
   const [section, setSection] = useState<Section>('business_units')
   const [notice, setNotice] = useState('')
@@ -48,7 +64,9 @@ function MasterSection({ kind, data, canManageAdmin, saved }: { kind: Master; da
   const [syncError, setSyncError] = useState('')
   const mutation = useMutation()
   const rows = { business_units: data.units, job_titles: data.jobs, employees: data.workers, holidays: data.holidays }[kind]
-    .filter(row => ('full_name' in row ? row.full_name + ' ' + row.employee_code : row.name).toLowerCase().includes(search.trim().toLowerCase()))
+    .filter(row => ('full_name' in row
+      ? matchesWorkerSearch(row, data, search)
+      : row.name.toLowerCase().includes(search.trim().toLowerCase())))
   const title = masters[kind]
   async function handleSyncHolidays() {
     if (syncBusy) return

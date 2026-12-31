@@ -126,6 +126,12 @@ pub fn show_windows_notification(
     if window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false) {
         return Ok(());
     }
-    let target = request_id.map(|request_id| NotificationTarget { request_id, kind });
+    let target = match request_id {
+        Some(id) if !id.is_empty() => Some(NotificationTarget { request_id: id, kind }),
+        _ if matches!(kind.as_str(), "app_update" | "holiday_announcement") => {
+            Some(NotificationTarget { request_id: String::new(), kind })
+        }
+        _ => None,
+    };
     show_toast(app, &title, &body, target).map_err(|error| error.to_string())
 }

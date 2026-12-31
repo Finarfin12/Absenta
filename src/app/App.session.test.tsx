@@ -300,12 +300,18 @@ function createHarness(initialHash = '#/') {
   return {
     window: fakeWindow,
     document: fakeDocument,
+    windowListeners,
     render,
     flushEffects,
     settle,
     runTimeouts,
     flushMicrotasks,
     emitVisibility,
+    emitWindow: (type: string) => {
+      for (const cb of windowListeners.get(type) ?? []) {
+        cb(new Event(type))
+      }
+    },
     cleanup,
     getTree: () => lastTree,
   }
@@ -515,6 +521,38 @@ describe('App session persistence & recovery (SC-02..SC-08)', () => {
     harness.settle()
 
     expect(readAccountCache()?.profile.notification_preferences).toEqual(nextPrefs)
+    harness.cleanup()
+  })
+
+  it('NUI-04: shows offline banner on offline event and hides on online event without signOut, and fixes ReviewPages loading text', () => {
+    const profileAdmin: Profile = { ...profileU1, role: 'hr', isSuperAdmin: true }
+    writeAccountCache({ authId: 'u1', profile: profileAdmin, device: 'dev-1' })
+    const harness = createHarness('#/administrasi')
+    harness.settle()
+
+    // Typo fix check: ReviewPages Suspense fallback uses ellipsis, not question mark.
+    const suspenseEl = findElement(harness.getTree(), el => !!(el.props && 'fallback' in el.props))
+    expect(suspenseEl).not.toBeNull()
+    const loadingText = collectText(suspenseEl?.props?.fallback)
+    expect(loadingText).toContain('Memuat halaman…')
+    expect(loadingText).not.toContain('Memuat halaman?')
+
+    // Initially online: no offline banner.
+    expect(findElement(harness.getTree(), el => el.props?.className === 'offline-banner')).toBeNull()
+
+    // Go offline: banner appears without signing out.
+    harness.emitWindow('offline')
+    harness.settle()
+    const banner = findElement(harness.getTree(), el => el.props?.className === 'offline-banner')
+    expect(banner).not.toBeNull()
+    expect(banner?.props?.role).toBe('status')
+    expect(collectText(banner)).toBe('Sedang offline. Perubahan akan tersedia setelah koneksi kembali.')
+    expect(mocks.signOut).not.toHaveBeenCalled()
+
+    // Back online: banner disappears.
+    harness.emitWindow('online')
+    harness.settle()
+    expect(findElement(harness.getTree(), el => el.props?.className === 'offline-banner')).toBeNull()
     harness.cleanup()
   })
 })

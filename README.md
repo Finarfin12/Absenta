@@ -10,6 +10,8 @@ Migration `0009_flexible_approver_routing.sql` supports dual-role business unit 
 
 Release `0.1.7` adds a local 30-day profile cache (`absenta.account-cache.v1`) for instant cold-start sign-in restoration, automatic session refresh before sign-out on expired access tokens, resilience to brief network drops, and disambiguates the `employees_job_title_id_fkey` PostgREST relationship in profile loading.
 
+Release `0.1.8` (with migration `0010_clear_read_notifications.sql`) adds full notification deep-linking across the in-app inbox, Android push taps, and Windows toasts (`app_update` to Settings, `holiday_announcement` to Home/Calendar), deduplicates update unread badges, adds a Clear Read Notifications action, displays a subtle offline status banner, expands HR employee search to job title, business unit, and role, and fixes the review loading fallback text.
+
 Phase 5 adds the Absenta MCP with seven tools for reading leave data and managing your own leave. The same contract is available over Streamable HTTP and local stdio. See the [MCP guide](mcp-server/README.md) for setup and OAuth requirements.
 
 ## Run locally

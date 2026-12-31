@@ -15,7 +15,7 @@ import { checkForAppUpdate, openUpdateDownloadUrl, type UpdateInfo } from '../li
 
 import { NotificationBell, NotificationCenter } from '../features/notifications/NotificationCenter'
 import { useNativeNotifications } from '../features/notifications/native'
-import { ownRequestRoute as requestRoute } from '../features/notifications/routes'
+import { hasUnreadDbUpdate, ownRequestRoute as requestRoute } from '../features/notifications/routes'
 import { pageSize, useNotifications } from '../features/notifications/useNotifications'
 
 const LeavePages = lazy(() => import('../features/leave/LeavePages').then(module => ({ default: module.LeavePages })))
@@ -103,12 +103,25 @@ export function App() {
   const [updateReadVersion, setUpdateReadVersion] = useState<string>(() => {
     try { return window.localStorage.getItem('absenta:update-read-version') ?? '' } catch { return '' }
   })
+  const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false)
   const hasUnreadUpdate = !!updateInfo && updateReadVersion !== updateInfo.version
+  const localUpdateUnread = hasUnreadUpdate && !hasUnreadDbUpdate(notifications.rows, updateInfo?.version)
   function markUpdateRead() {
     if (!updateInfo) return
     setUpdateReadVersion(updateInfo.version)
     try { window.localStorage.setItem('absenta:update-read-version', updateInfo.version) } catch { /* ignore */ }
   }
+
+  useEffect(() => {
+    const onOffline = () => setOffline(true)
+    const onOnline = () => setOffline(false)
+    window.addEventListener('offline', onOffline)
+    window.addEventListener('online', onOnline)
+    return () => {
+      window.removeEventListener('offline', onOffline)
+      window.removeEventListener('online', onOnline)
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -312,7 +325,7 @@ export function App() {
       <div className="header-inner">
         <a className="brand" href={account ? '#/beranda' : '#/'} aria-label="Absenta, Beranda"><BrandMark /><span>Absenta</span></a>
         <nav aria-label="Navigasi utama">
-          {account && <NotificationBell current={page === 'notifications'} unread={(preferences?.inapp === false ? 0 : notifications.unread) + (hasUnreadUpdate ? 1 : 0)} />}
+          {account && <NotificationBell current={page === 'notifications'} unread={(preferences?.inapp === false ? 0 : notifications.unread) + (localUpdateUnread ? 1 : 0)} />}
           <a className="button button-settings" href="#/pengaturan" aria-label="Pengaturan"
             aria-current={page === 'settings' ? 'page' : undefined}>
             <SettingsIcon size={19} aria-hidden="true" /><span>Pengaturan</span>
@@ -323,6 +336,7 @@ export function App() {
         </nav>
       </div>
     </header>
+    {offline && <div className="offline-banner" role="status">Sedang offline. Perubahan akan tersedia setelah koneksi kembali.</div>}
     {updateInfo && !updateDismissed && <div className="update-banner" role="status">
       <span>Pembaruan Absenta <strong>v{updateInfo.version}</strong> tersedia.</span>
       <div className="update-banner-actions">
@@ -356,7 +370,7 @@ export function App() {
       setUnreadOnly={value => { setUnreadOnly(value); setNotificationLimit(pageSize) }}
       loadMore={() => setNotificationLimit(value => value + pageSize)}
       more={(notifications.rows?.length ?? 0) > notificationLimit} error={notifications.error} refresh={notifications.refresh}
-      updateInfo={updateInfo} updateUnread={hasUnreadUpdate} onMarkUpdateRead={markUpdateRead} />}
+      updateInfo={updateInfo} updateUnread={localUpdateUnread} onMarkUpdateRead={markUpdateRead} />}
     {page === 'profile' && account && <Profile employee={account.profile} />}
     {isLeavePage(page) && account && <Suspense fallback={<main id="main" className="leave-shell" tabIndex={-1}>
       <h1>{title}</h1><p role="status">Memuat halaman…</p>
@@ -366,7 +380,7 @@ export function App() {
         profile={account.profile} requestId={requestMatch?.[1]} editing={!!requestMatch?.[2]} />
     </Suspense>}
     {isReviewPage(page) && account && <Suspense fallback={<main id="main" className="leave-shell" tabIndex={-1}>
-      <h1>{title}</h1><p role="status">Memuat halaman?</p>
+      <h1>{title}</h1><p role="status">Memuat halaman…</p>
     </main>}>
       <ReviewPages key={account.profile.id + account.profile.role} page={page} role={account.profile.role}
         canManageAdmin={canManageAdministration(account.profile)} requestId={reviewMatch?.[2]} />

@@ -34,6 +34,7 @@ export function NotificationCenter({ rows, unread, unreadOnly, setUnreadOnly, lo
   const [actionError, setActionError] = useState('')
   const showUpdateItem = !!updateInfo && (!unreadOnly || !!updateUnread)
   const totalUnread = unread + (updateUnread ? 1 : 0)
+  const hasRead = !!rows?.some(row => row.is_read)
 
   async function mark(id?: string) {
     if (!id && updateUnread) onMarkUpdateRead?.()
@@ -50,6 +51,19 @@ export function NotificationCenter({ rows, unread, unreadOnly, setUnreadOnly, lo
     }
     refresh()
     return true
+  }
+
+  async function clearRead() {
+    if (!supabase || !hasRead || busy) return
+    setBusy(true)
+    setActionError('')
+    const { error } = await supabase.rpc('fn_clear_read_notifications')
+    setBusy(false)
+    if (error) {
+      setActionError('Notifikasi belum bisa dihapus. Coba lagi.')
+      return
+    }
+    refresh()
   }
 
   async function handleUpdateAction() {
@@ -94,7 +108,10 @@ export function NotificationCenter({ rows, unread, unreadOnly, setUnreadOnly, lo
           <Button variant="secondary" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>Semua</Button>
           <Button variant="secondary" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>Belum dibaca</Button>
         </div>
-        <Button variant="secondary" disabled={!totalUnread || busy} onClick={() => void mark()}>Tandai semua dibaca</Button>
+        <div role="group" aria-label="Aksi notifikasi">
+          <Button variant="secondary" disabled={!totalUnread || busy} onClick={() => void mark()}>Tandai semua dibaca</Button>
+          <Button variant="secondary" disabled={!hasRead || busy} onClick={() => void clearRead()}>Hapus yang dibaca</Button>
+        </div>
       </div>
       {actionError && <p role="alert" className="field-error">{actionError}</p>}
       {error && <div className="notification-state">
