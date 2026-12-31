@@ -6,6 +6,8 @@ Fase 3 menambahkan antrean dan keputusan peninjau, master serta pengelolaan sald
 
 Migrasi `0006_absenta_super_admin.sql` memberi Admin Aplikasi Utama yang aktif akses ke data master, pembatalan, pencatatan dan saldo cuti, laporan, serta pengaturan aplikasi. Administrator database tepercaya atau `service_role` menetapkan `employees.is_super_admin`. Peran, jabatan, bisnis unit, dan jalur persetujuan cuti reguler tetap mengikuti data kepegawaian. Aplikasi membaca flag akun yang sedang masuk melalui `fn_my_super_admin()`. Query API karyawan menyebut kolom secara eksplisit. ID karyawan bebas memakai format unik seperti `KON-001` atau `OPS-001`.
 
+Migrasi `0009_flexible_approver_routing.sql` mendukung penunjukan PM unit bisnis dari akun `pm`, `hr`, atau `gm`, Atasan Fungsional Default per jabatan (`am` atau `pm`, misalnya Marketing Manager), deduplikasi otomatis rantai persetujuan agar satu orang cukup menyetujui satu kali per pengajuan, serta label jabatan dinamis di linimasa persetujuan dan bukti cuti PDF.
+
 Fase 5 menambahkan MCP Absenta dengan tujuh tool untuk membaca data cuti dan mengelola cuti pribadi. Kontrak yang sama tersedia melalui Streamable HTTP dan stdio lokal. Lihat [panduan MCP](mcp-server/README.md) untuk pemasangan dan prasyarat OAuth.
 
 ## Jalankan secara lokal
