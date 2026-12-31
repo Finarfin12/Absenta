@@ -87,6 +87,9 @@ export function createHandler(env: Environment, fetcher = fetch) {
       }
       const [row] = await db<Notification[]>('notifications?select=id,recipient_id,type,title,body,reference_request_id&id=eq.' + id)
       if (!row) return reply(200, { status: 'missing', eligible: 0, sent: 0 })
+      if (row.type === 'holiday_announcement') {
+        return reply(200, { status: 'handled_by_broadcast', eligible: 0, sent: 0 })
+      }
       const devices = await db<Device[]>('rpc/fn_android_push_targets', { p_recipient: row.recipient_id })
       const accountJson = env('FCM_SERVICE_ACCOUNT_JSON')
       const mode = env('ABSENTA_FCM_MODE') ?? 'mock'
