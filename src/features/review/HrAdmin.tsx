@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Card, Modal } from '../../components/ui'
 import { roleLabel, supabase } from '../../lib/account'
-import { buildEmployeeCsvTemplate, buildEmployeesCsv, parseEmployeeCsv, type EmployeeCsvParseResult } from '../../lib/employeeCsv'
+import {
+  buildEmployeeExcelTemplateBlob,
+  buildEmployeesExcelBlob,
+  parseEmployeeExcelFile,
+  type EmployeeExcelParseResult,
+} from '../../lib/employeeExcel'
 import { holidayCategory, holidayLabels } from '../../lib/holiday'
 import { defaultSyncYear, formatSyncSummary, SYNC_YEAR_OPTIONS, syncNationalHolidays } from '../../lib/holidaySync'
 import type { LedgerEntry } from '../../lib/leave-api'
@@ -72,8 +77,8 @@ function MasterSection({ kind, data, canManageAdmin, saved }: { kind: Master; da
       : row.name.toLowerCase().includes(search.trim().toLowerCase())))
   const title = masters[kind]
   async function handleExportEmployees() {
-    const csv = buildEmployeesCsv(rows as Worker[], data.units, data.jobs)
-    await downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'karyawan-absenta.csv')
+    const blob = await buildEmployeesExcelBlob(rows as Worker[], data.units, data.jobs)
+    await downloadBlob(blob, 'karyawan-absenta.xlsx')
   }
   async function handleSyncHolidays() {
     if (syncBusy) return
@@ -92,8 +97,8 @@ function MasterSection({ kind, data, canManageAdmin, saved }: { kind: Master; da
     <Card className="review-card">
     <div className="review-line"><h2>{title}</h2><div className="form-actions">
       {kind === 'employees' && <>
-        <Button variant="secondary" onClick={() => void handleExportEmployees()}>Ekspor CSV</Button>
-        <Button variant="secondary" onClick={() => setImportOpen(true)}>Impor CSV</Button>
+        <Button variant="secondary" onClick={() => void handleExportEmployees()}>Ekspor Excel</Button>
+        <Button variant="secondary" onClick={() => setImportOpen(true)}>Impor Excel</Button>
       </>}
       <Button onClick={() => setEditing('new')}>Tambah</Button>
     </div></div>
@@ -253,15 +258,15 @@ function MasterDialog({ kind, data, row, close, saved }: { kind: Master; data: D
 }
 
 function ImportEmployeesDialog({ close, saved }: { close: () => void; saved: (message: string) => void }) {
-  const [parsed, setParsed] = useState<EmployeeCsvParseResult | null>(null)
+  const [parsed, setParsed] = useState<EmployeeExcelParseResult | null>(null)
   const [fileName, setFileName] = useState('')
   const [parseError, setParseError] = useState('')
   const [busy, setBusy] = useState(false)
   const [submitError, setSubmitError] = useState('')
 
   async function handleTemplate() {
-    const csv = buildEmployeeCsvTemplate()
-    await downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'template-karyawan-absenta.csv')
+    const blob = await buildEmployeeExcelTemplateBlob()
+    await downloadBlob(blob, 'template-karyawan-absenta.xlsx')
   }
 
   async function handleFileChange(file: File | null) {
@@ -271,10 +276,9 @@ function ImportEmployeesDialog({ close, saved }: { close: () => void; saved: (me
     setFileName(file?.name ?? '')
     if (!file) return
     try {
-      const content = await file.text()
-      setParsed(parseEmployeeCsv(content))
+      setParsed(await parseEmployeeExcelFile(file))
     } catch {
-      setParseError('File CSV belum bisa dibaca.')
+      setParseError('File Excel belum bisa dibaca.')
     }
   }
 
@@ -292,23 +296,23 @@ function ImportEmployeesDialog({ close, saved }: { close: () => void; saved: (me
       const suffix = errCount > 0 ? `, ${errCount} gagal` : ''
       saved(`Impor karyawan selesai: ${result.inserted} ditambahkan, ${result.skipped} dilewati${suffix}.`)
     } catch (failure) {
-      setSubmitError(failure instanceof Error ? failure.message : 'Impor CSV belum berhasil.')
+      setSubmitError(failure instanceof Error ? failure.message : 'Impor Excel belum berhasil.')
     } finally {
       setBusy(false)
     }
   }
 
-  return <Modal title="Impor Karyawan (CSV)" onClose={() => { if (!busy) close() }}>
+  return <Modal title="Impor Karyawan (Excel)" onClose={() => { if (!busy) close() }}>
     <div className="account-form">
       <div className="form-actions">
-        <Button variant="secondary" disabled={busy} onClick={() => void handleTemplate()}>Unduh template CSV</Button>
+        <Button variant="secondary" disabled={busy} onClick={() => void handleTemplate()}>Unduh template Excel</Button>
       </div>
       <div className="field">
-        <label htmlFor="employee-csv-file">Pilih file CSV</label>
+        <label htmlFor="employee-excel-file">Pilih file Excel</label>
         <input
-          id="employee-csv-file"
+          id="employee-excel-file"
           type="file"
-          accept=".csv,text/csv"
+          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           disabled={busy}
           onChange={event => void handleFileChange(event.target.files?.[0] ?? null)}
         />

@@ -32,7 +32,7 @@ export function HrReport() {
       p_status: (formValue(values, 'status') || null) as Filters['p_status'] })
     setRun(value => value + 1)
   }
-  async function download(format: 'xlsx' | 'csv' | 'pdf') {
+  async function download(format: 'xlsx' | 'pdf') {
     if (!data) return
     await mutation.run(async () => {
       try {
@@ -74,7 +74,6 @@ export function HrReport() {
         </dl>
         <div className="form-actions">
           <Button variant="secondary" disabled={mutation.busy} onClick={() => void download('xlsx')}>Unduh Excel</Button>
-          <Button variant="secondary" disabled={mutation.busy} onClick={() => void download('csv')}>Unduh CSV</Button>
           <Button variant="secondary" disabled={mutation.busy} onClick={() => void download('pdf')}>Unduh PDF</Button>
         </div>
         {mutation.error && <p className="field-error" role="alert">{mutation.error}</p>}
