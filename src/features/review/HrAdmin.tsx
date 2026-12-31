@@ -116,8 +116,18 @@ function masterDetail(row: MasterRow, data: Data) {
   if ('holiday_date' in row) return formatDay(row.holiday_date) + ' · ' + holidayLabels[holidayCategory(row.is_joint_leave, row.is_observance)]
   const status = row.is_active ? 'Aktif' : 'Nonaktif'
   if ('pm_employee_id' in row) return (data.workers.find(person => person.id === row.pm_employee_id)?.full_name ?? 'PM Unit belum ditunjuk') + ' · ' + status
-  if ('requires_am_approval' in row) return (row.requires_am_approval ? 'Kategori Admin' : 'Kategori Non-Admin') + ' · ' + status
-  return [row.employee_code, roleLabel[row.role], data.units.find(unit => unit.id === row.business_unit_id)?.name, status].filter(Boolean).join(' · ')
+  if ('requires_am_approval' in row) {
+    const defaultApprover = row.default_approver_id
+      ? data.workers.find(person => person.id === row.default_approver_id)?.full_name
+      : undefined
+    return [
+      row.requires_am_approval ? 'Butuh Atasan Fungsional' : 'Tanpa Atasan Fungsional',
+      row.requires_am_approval && defaultApprover ? `Atasan Fungsional Default: ${defaultApprover}` : '',
+      status,
+    ].filter(Boolean).join(' · ')
+  }
+  const ledUnits = data.units.filter(unit => unit.pm_employee_id === row.id).map(unit => 'PM ' + unit.name)
+  return [row.employee_code, roleLabel[row.role], data.units.find(unit => unit.id === row.business_unit_id)?.name, ...ledUnits, status].filter(Boolean).join(' · ')
 }
 
 function MasterDialog({ kind, data, row, close, saved }: { kind: Master; data: Data; row?: MasterRow; close: () => void; saved: () => void }) {
@@ -126,13 +136,20 @@ function MasterDialog({ kind, data, row, close, saved }: { kind: Master; data: D
   const unitRow = row && 'pm_employee_id' in row ? row : undefined
   const job = row && 'requires_am_approval' in row ? row : undefined
   const holiday = row && 'holiday_date' in row ? row : undefined
+  const [requiresAm, setRequiresAm] = useState(job?.requires_am_approval ?? false)
   async function save(form: FormData) {
     const name = formValue(form, 'name')
     const is_active = form.has('active')
     const category = formValue(form, 'category')
+    const needsAm = form.has('requires-am')
     const payloads = {
       business_units: { name, is_active, pm_employee_id: formValue(form, 'pm') || null },
-      job_titles: { name, is_active, requires_am_approval: form.has('requires-am') },
+      job_titles: {
+        name,
+        is_active,
+        requires_am_approval: needsAm,
+        default_approver_id: needsAm ? formValue(form, 'default-approver') || null : null,
+      },
       employees: {
         full_name: name, is_active, employee_code: formValue(form, 'code'), email: formValue(form, 'email').toLowerCase(),
         role: formValue(form, 'role'), assigned_am_id: formValue(form, 'am') || null,
@@ -146,17 +163,27 @@ function MasterDialog({ kind, data, row, close, saved }: { kind: Master; data: D
     const request = row ? table.update(payload).eq('id', row.id) : table.insert(payload)
     read(await request.select('id').single())
   }
-  const pms = data.workers.filter(person => (person.is_active && person.role === 'pm') || person.id === unitRow?.pm_employee_id)
-  const ams = data.workers.filter(person => ((person.is_active && person.role === 'am') || person.id === worker?.assigned_am_id) && person.id !== worker?.id)
+  const pms = data.workers.filter(person => (person.is_active && ['pm', 'hr', 'gm'].includes(person.role)) || person.id === unitRow?.pm_employee_id)
+  const ams = data.workers.filter(person => ((person.is_active && ['am', 'pm'].includes(person.role)) || person.id === worker?.assigned_am_id) && person.id !== worker?.id)
+  const jobApprovers = data.workers.filter(person => (person.is_active && ['am', 'pm'].includes(person.role)) || person.id === job?.default_approver_id)
   return <Modal title={(row ? 'Ubah ' : 'Tambah ') + masters[kind]} onClose={() => { if (!mutation.busy) close() }}>
     <SaveForm mutation={mutation} save={save} onSaved={saved}>
       <FormInput label={kind === 'employees' ? 'Nama lengkap' : 'Nama'} name="name"
         defaultValue={row && 'name' in row ? row.name : worker?.full_name} autoComplete="off" required />
       {kind === 'business_units' && <SelectField label="PM Unit" name="pm" defaultValue={unitRow?.pm_employee_id ?? ''}>
         <option value="">Belum ditunjuk</option>
-        {pms.map(person => <option key={person.id} value={person.id}>{person.full_name}</option>)}
+        {pms.map(person => <option key={person.id} value={person.id}>{person.full_name} · {roleLabel[person.role]}</option>)}
       </SelectField>}
-      {kind === 'job_titles' && <CheckField name="requires-am" label="Butuh persetujuan AM" defaultChecked={job?.requires_am_approval} />}
+      {kind === 'job_titles' && <>
+        <label className="review-check">
+          <input type="checkbox" name="requires-am" checked={requiresAm} onChange={event => setRequiresAm(event.target.checked)} />
+          Butuh persetujuan Atasan Fungsional
+        </label>
+        {requiresAm && <SelectField label="Atasan Fungsional Default" name="default-approver" defaultValue={job?.default_approver_id ?? ''}>
+          <option value="">Ikuti pengaturan perusahaan</option>
+          {jobApprovers.map(person => <option key={person.id} value={person.id}>{person.full_name} · {roleLabel[person.role]}</option>)}
+        </SelectField>}
+      </>}
       {kind === 'employees' && <>
         <FormInput label="ID Karyawan" name="code" defaultValue={worker?.employee_code} autoComplete="off" required />
         <FormInput label="Email kerja" name="email" type="email" defaultValue={worker?.email} autoComplete="off" readOnly={!!worker} required />
@@ -173,9 +200,9 @@ function MasterDialog({ kind, data, row, close, saved }: { kind: Master; data: D
           {data.jobs.filter(item => item.is_active || item.id === worker?.job_title_id).map(item =>
             <option key={item.id} value={item.id}>{item.name}</option>)}
         </SelectField>
-        <SelectField label="AM" name="am" defaultValue={worker?.assigned_am_id ?? ''}>
-          <option value="">Ikuti pengaturan perusahaan</option>
-          {ams.map(person => <option key={person.id} value={person.id}>{person.full_name}</option>)}
+        <SelectField label="Atasan Fungsional" name="am" defaultValue={worker?.assigned_am_id ?? ''}>
+          <option value="">Ikuti default jabatan / perusahaan</option>
+          {ams.map(person => <option key={person.id} value={person.id}>{person.full_name} · {roleLabel[person.role]}</option>)}
         </SelectField>
       </>}
       {kind === 'holidays' ? <>

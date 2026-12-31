@@ -3,6 +3,7 @@ import { dateRange, durationLabels, formatDays, formatTime } from '../features/l
 
 export type LeaveReceiptApprover = {
   role: Approver
+  role_label?: string
   name?: string | null
   status: 'pending' | 'approved' | 'rejected'
   acted_at: string | null
@@ -127,13 +128,14 @@ export async function generateLeaveReceiptPdf(data: LeaveReceiptData): Promise<B
     doc.setTextColor(23, 32, 51)
     for (const item of data.approvals) {
       doc.setFont('helvetica', 'bold')
-      doc.text(roleLabels[item.role], 18, y)
+      const roleLines = doc.splitTextToSize(item.role_label || roleLabels[item.role], 28)
+      doc.text(roleLines, 18, y)
       doc.setFont('helvetica', 'normal')
       const approverName = doc.splitTextToSize(item.name || '-', 56)
       doc.text(approverName, 48, y)
       doc.text(decisionLabels[item.status], 108, y)
       doc.text(item.acted_at ? formatTime(item.acted_at) : '-', 142, y)
-      y += Math.max(8, approverName.length * 5 + 3)
+      y += Math.max(8, roleLines.length * 5 + 3, approverName.length * 5 + 3)
     }
   }
 

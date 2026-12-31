@@ -4,6 +4,7 @@ import type { LeaveStatus } from '../../lib/leave-api'
 
 export type ReviewApproval = {
   id: string; role: Approver; status: 'pending' | 'approved' | 'rejected'; assigned_name: string
+  assigned_job_title?: string | null
   acted_name: string | null; acted_at: string | null; note: string | null
   action_type: 'normal' | 'delegated' | 'hr_override' | 'gm_override' | null
   delegated: boolean; on_leave: boolean; can_decide: boolean; can_override: boolean
@@ -21,7 +22,7 @@ export type Report = { rows: ReportRow[]; count: number; days: number }
 export type Summary = { pending: number; on_leave_today: number; approved_days_this_month: number }
 export type Person = { id: string; full_name: string }
 export type Unit = { id: string; name: string; pm_employee_id: string | null; is_active: boolean }
-export type Job = { id: string; name: string; requires_am_approval: boolean; is_active: boolean }
+export type Job = { id: string; name: string; requires_am_approval: boolean; default_approver_id: string | null; is_active: boolean }
 export type Worker = Person & {
   employee_code: string; email: string; role: EmployeeRole; business_unit_id: string; job_title_id: string
   assigned_am_id: string | null; is_active: boolean
@@ -58,7 +59,7 @@ export async function listMaster<T>(table: string, columns: string, order: strin
 export const listUnits = (signal: AbortSignal) =>
   listMaster<Unit>('business_units', 'id,name,pm_employee_id,is_active', 'name', signal)
 export const listJobs = (signal: AbortSignal) =>
-  listMaster<Job>('job_titles', 'id,name,requires_am_approval,is_active', 'name', signal)
+  listMaster<Job>('job_titles', 'id,name,requires_am_approval,default_approver_id,is_active', 'name', signal)
 export const listWorkers = (signal: AbortSignal) =>
   listMaster<Worker>('employees', 'id,employee_code,full_name,email,role,business_unit_id,job_title_id,assigned_am_id,is_active', 'full_name', signal)
 export const listHolidays = (signal: AbortSignal) =>

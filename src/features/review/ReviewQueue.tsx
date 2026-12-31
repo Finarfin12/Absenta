@@ -14,6 +14,19 @@ const labels = { pm: 'PM Unit', am: 'AM', hr: 'HR', gm: 'GM' }
 const decisions = { pending: 'Menunggu', approved: 'Disetujui', rejected: 'Ditolak' }
 type Decision = { approval: ReviewApproval; decision: 'approved' | 'rejected'; override: boolean }
 
+export function approverRoleLabel(approval: Pick<ReviewApproval, 'role' | 'assigned_job_title'>): string {
+  if (approval.role === 'am') {
+    const title = approval.assigned_job_title?.trim()
+    if (title) return title
+  }
+  return labels[approval.role]
+}
+
+export function approverOnLeaveLabel(approval: Pick<ReviewApproval, 'role' | 'assigned_job_title'>): string {
+  const title = approval.role === 'am' ? approval.assigned_job_title?.trim() : ''
+  return `${title || approval.role.toUpperCase()} sedang cuti`
+}
+
 export function ReviewQueue({ role, canManageAdmin, requestId, cancellations }: {
   role: EmployeeRole; canManageAdmin: boolean; requestId?: string; cancellations: boolean
 }) {
@@ -69,7 +82,7 @@ export function ReviewQueue({ role, canManageAdmin, requestId, cancellations }: 
               <div className="review-badges"><StatusBadge status={row.status} />
                 {overdue && <span className="badge overdue-badge">Menunggu &gt; 48 jam</span>}
                 {row.approvals.some(a => a.delegated) && <Badge>Delegasi</Badge>}
-                {row.approvals.filter(a => a.on_leave).map(a => <Badge key={a.id} tone="warning">{a.role.toUpperCase()} sedang cuti</Badge>)}
+                {row.approvals.filter(a => a.on_leave).map(a => <Badge key={a.id} tone="warning">{approverOnLeaveLabel(a)}</Badge>)}
               </div>
             </a>
           </li>
@@ -117,6 +130,7 @@ function ReviewDetail({ row, cancellations, reload }: { row: ReviewRow; cancella
         working_days: row.working_days,
         approvals: row.approvals.map(item => ({
           role: item.role,
+          role_label: approverRoleLabel(item),
           name: item.acted_name ?? item.assigned_name,
           status: item.status,
           acted_at: item.acted_at,
@@ -152,7 +166,7 @@ function ReviewDetail({ row, cancellations, reload }: { row: ReviewRow; cancella
       <h2>Linimasa persetujuan</h2>
       {row.approvals.length === 0 ? <p>Cuti langsung tercatat.</p> : <ol className="review-timeline">
         {row.approvals.map(approval => <li key={approval.id}>
-          <div className="review-line"><strong>{labels[approval.role]} · {approval.assigned_name}</strong>
+          <div className="review-line"><strong>{approverRoleLabel(approval)} · {approval.assigned_name}</strong>
             <Badge tone={approval.status === 'approved' ? 'success' : approval.status === 'pending' ? 'warning' : 'accent'}>
               {decisions[approval.status]}
             </Badge></div>
@@ -161,7 +175,7 @@ function ReviewDetail({ row, cancellations, reload }: { row: ReviewRow; cancella
           {approval.acted_at && <p>{formatTime(approval.acted_at)}</p>}
           {approval.note && <p>{approval.note}</p>}
           {approval.delegated && <Badge>Delegasi</Badge>}
-          {approval.on_leave && <Badge tone="warning">{approval.role.toUpperCase()} sedang cuti</Badge>}
+          {approval.on_leave && <Badge tone="warning">{approverOnLeaveLabel(approval)}</Badge>}
           {approval.can_decide && <div className="form-actions">
             <Button onClick={() => setDecision({ approval, decision: 'approved', override: false })}>Setujui</Button>
             <Button variant="secondary" onClick={() => setDecision({ approval, decision: 'rejected', override: false })}>Tolak</Button>
