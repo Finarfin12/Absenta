@@ -3,7 +3,7 @@ const scope = 'https://www.googleapis.com/auth/firebase.messaging'
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 type ServiceAccount = { project_id: string; client_email: string; private_key: string }
-type Notification = { id: string; recipient_id: string; type: string; reference_request_id: string | null }
+type Notification = { id: string; recipient_id: string; type: string; title: string; body: string; reference_request_id: string | null }
 type Device = { device_id: string; token: string }
 type Environment = (name: string) => string | undefined
 
@@ -32,11 +32,18 @@ async function googleAccessToken(account: ServiceAccount, fetcher: typeof fetch)
 }
 
 export function pushMessage(row: Notification, token: string) {
+  const isPublicNotice = row.type === 'app_update' || row.type === 'holiday_announcement'
+  const title = isPublicNotice && row.title ? row.title : 'Absenta'
+  const body = isPublicNotice && row.body
+    ? row.body
+    : row.type === 'approval_reminder'
+      ? 'Ada pengajuan cuti yang menunggu persetujuan Anda.'
+      : 'Ada pembaruan pengajuan cuti.'
   return { message: {
     token,
     data: { notification_id: row.id, request_id: row.reference_request_id ?? '', type: row.type },
-    // Only a brief prompt is shown on a locked device. Details remain behind Absenta sign-in.
-    notification: { title: 'Absenta', body: 'Ada pembaruan pengajuan cuti.' },
+    // Only a brief prompt is shown on a locked device for personal leave details.
+    notification: { title, body },
     android: { priority: 'HIGH', notification: { tag: row.id, channel_id: 'absenta_alerts_v2', sound: 'default' } },
   } }
 }
@@ -78,7 +85,7 @@ export function createHandler(env: Environment, fetcher = fetch) {
         if (!result.ok) throw new Error('Database request failed')
         return result.status === 204 ? undefined as T : await result.json()
       }
-      const [row] = await db<Notification[]>('notifications?select=id,recipient_id,type,reference_request_id&id=eq.' + id)
+      const [row] = await db<Notification[]>('notifications?select=id,recipient_id,type,title,body,reference_request_id&id=eq.' + id)
       if (!row) return reply(200, { status: 'missing', eligible: 0, sent: 0 })
       const devices = await db<Device[]>('rpc/fn_android_push_targets', { p_recipient: row.recipient_id })
       const accountJson = env('FCM_SERVICE_ACCOUNT_JSON')
