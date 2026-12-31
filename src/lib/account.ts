@@ -4,7 +4,9 @@ import type { EmployeeRole } from './leave'
 export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const url = supabaseUrl
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
-export const supabase = url && key ? createClient(url, key, { auth: { detectSessionInUrl: false } }) : null
+export const supabase = url && key ? createClient(url, key, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+}) : null
 
 export function recoveryClient() {
   if (!url || !key) throw new Error('Layanan akun belum tersedia.')

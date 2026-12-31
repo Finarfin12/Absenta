@@ -10,6 +10,7 @@ import { Profile } from '../features/profile/Profile'
 import type { LeavePage } from '../features/leave/LeavePages'
 import { Button, Card, Toast } from '../components/ui'
 import { canManageAdministration, loadProfile, registerDevice, supabase, type Preferences, type Profile as Employee } from '../lib/account'
+import { clearAccountCache, readAccountCache, writeAccountCache, type CachedAccount } from '../lib/sessionCache'
 import { checkForAppUpdate, openUpdateDownloadUrl, type UpdateInfo } from '../lib/updater'
 
 import { NotificationBell, NotificationCenter } from '../features/notifications/NotificationCenter'
@@ -60,7 +61,13 @@ export function App() {
   const requestMatch = requestRoute.exec(location)
   const reviewMatch = reviewRequestRoute.exec(location)
   const title = reviewMatch ? 'Detail pengajuan' : requestMatch ? requestMatch[2] ? 'Ubah pengajuan' : 'Detail Pengajuan' : titles[page]
-  const [account, setAccount] = useState<{ profile: Employee; device: string } | null>(null)
+  const [initialCache] = useState<CachedAccount | null>(() => readAccountCache())
+  const cachedRef = useRef<CachedAccount | null>(initialCache)
+  const [account, setAccount] = useState<{ profile: Employee; device: string } | null>(
+    () => initialCache ? { profile: initialCache.profile, device: initialCache.device } : null,
+  )
+  const accountRef = useRef<{ profile: Employee; device: string } | null>(account)
+  const authIdRef = useRef<string | null>(initialCache?.authId ?? null)
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [notificationLimit, setNotificationLimit] = useState(pageSize)
   const pendingRoute = useRef<string | null>(null)
@@ -72,10 +79,20 @@ export function App() {
   })
 
   function updatePreferences(next: Preferences) {
-    setAccount(current => current && { ...current, profile: { ...current.profile, notification_preferences: next } })
+    setAccount(current => {
+      if (!current) return current
+      const updated = { ...current, profile: { ...current.profile, notification_preferences: next } }
+      accountRef.current = updated
+      if (authIdRef.current) {
+        const entry = { authId: authIdRef.current, profile: updated.profile, device: updated.device }
+        cachedRef.current = { ...entry, cachedAt: Date.now() }
+        writeAccountCache(entry)
+      }
+      return updated
+    })
   }
 
-  const [checking, setChecking] = useState(!!supabase)
+  const [checking, setChecking] = useState(() => !!supabase && !initialCache)
   const [accountError, setAccountError] = useState('')
   const [toast, setToast] = useState('')
   const [recovered, setRecovered] = useState(false)
@@ -125,31 +142,71 @@ export function App() {
     let initialCheck: number | undefined
     let running = false
 
-    async function validate(refresh = false) {
+    async function validate(options: { background?: boolean } = {}) {
+      const background = options.background === true
       if (!authId || running) return
       const attempt = ++generation
       running = true
-      if (!refresh) setChecking(true)
+      if (!background && !accountRef.current) setChecking(true)
       try {
-        const profile = await loadProfile(authId)
+        let profile = await loadProfile(authId)
         if (!alive || attempt !== generation) return
         if (!profile) {
-          setAccountError('Sesi telah berakhir atau akun Anda nonaktif. Silakan masuk kembali.')
-          setAccount(null)
-          await client!.auth.signOut({ scope: 'local' })
-          return
+          const refreshed = await client!.auth.refreshSession()
+          if (!alive || attempt !== generation) return
+          const refreshedId = !refreshed.error ? refreshed.data.session?.user.id ?? null : null
+          if (refreshedId) {
+            authId = refreshedId
+            authIdRef.current = refreshedId
+            profile = await loadProfile(authId)
+            if (!alive || attempt !== generation) return
+          }
+          if (!profile) {
+            clearAccountCache()
+            cachedRef.current = null
+            authIdRef.current = null
+            accountRef.current = null
+            setAccountError('Sesi telah berakhir atau akun Anda nonaktif. Silakan masuk kembali.')
+            setAccount(null)
+            await client!.auth.signOut({ scope: 'local' })
+            return
+          }
         }
-        if (refresh) {
-          setAccount(current => current && { ...current, profile })
+        const current = accountRef.current
+        if (current?.device && background) {
+          const nextEntry = { authId, profile, device: current.device }
+          cachedRef.current = { ...nextEntry, cachedAt: Date.now() }
+          writeAccountCache(nextEntry)
+          accountRef.current = { profile, device: current.device }
+          setAccount({ profile, device: current.device })
+          setAccountError('')
+          try {
+            const refreshedDevice = await registerDevice()
+            if (alive && attempt === generation && refreshedDevice !== current.device) {
+              const updatedEntry = { authId, profile, device: refreshedDevice }
+              cachedRef.current = { ...updatedEntry, cachedAt: Date.now() }
+              writeAccountCache(updatedEntry)
+              accountRef.current = { profile, device: refreshedDevice }
+              setAccount({ profile, device: refreshedDevice })
+            }
+          } catch {
+            // Best-effort device touch during background validation.
+          }
           return
         }
         const device = await registerDevice()
         if (alive && attempt === generation) {
+          const nextEntry = { authId, profile, device }
+          cachedRef.current = { ...nextEntry, cachedAt: Date.now() }
+          writeAccountCache(nextEntry)
+          accountRef.current = { profile, device }
           setAccount({ profile, device })
           setAccountError('')
         }
       } catch (error) {
-        if (alive && attempt === generation && !refresh) setAccountError((error as Error).message)
+        if (alive && attempt === generation && !accountRef.current) {
+          setAccountError((error as Error).message)
+        }
       } finally {
         if (alive && attempt === generation) {
           running = false
@@ -160,19 +217,47 @@ export function App() {
 
     const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
       const next = session?.user.id ?? null
+      if (next === null) {
+        generation++
+        running = false
+        authId = null
+        authIdRef.current = null
+        clearAccountCache()
+        cachedRef.current = null
+        accountRef.current = null
+        setAccount(null)
+        setChecking(false)
+        window.clearTimeout(initialCheck)
+        return
+      }
       if (event === 'INITIAL_SESSION' || authId !== next) {
         generation++
         running = false
         authId = next
-        setAccount(null)
-        setChecking(!!next)
+        authIdRef.current = next
         window.clearTimeout(initialCheck)
-        if (next) initialCheck = window.setTimeout(() => void validate(), 0)
+        if (cachedRef.current?.authId === next && accountRef.current) {
+          setChecking(false)
+          initialCheck = window.setTimeout(() => void validate({ background: true }), 0)
+        } else {
+          clearAccountCache()
+          cachedRef.current = null
+          accountRef.current = null
+          setAccount(null)
+          setChecking(true)
+          initialCheck = window.setTimeout(() => void validate({ background: false }), 0)
+        }
       }
     })
-    const recheck = () => { if (document.visibilityState === 'visible') void validate(true) }
+    const recheck = () => {
+      if (document.visibilityState === 'visible') {
+        void validate({ background: !!accountRef.current })
+      }
+    }
     document.addEventListener('visibilitychange', recheck)
-    const interval = window.setInterval(() => void validate(true), 30_000)
+    const interval = window.setInterval(() => {
+      void validate({ background: !!accountRef.current })
+    }, 30_000)
     return () => {
       alive = false
       subscription.unsubscribe()
@@ -183,8 +268,9 @@ export function App() {
   }, [retry])
 
   useEffect(() => {
-    if (account && page === 'home') {
-      window.location.hash = '#/beranda'
+    if (account && (page === 'home' || page === 'login')) {
+      window.location.hash = pendingRoute.current ?? '#/beranda'
+      pendingRoute.current = null
     }
   }, [account, page])
 
@@ -207,6 +293,10 @@ export function App() {
       setToast('Sesi belum bisa ditutup. Coba lagi.')
       return
     }
+    clearAccountCache()
+    cachedRef.current = null
+    authIdRef.current = null
+    accountRef.current = null
     setAccount(null)
     setAccountError('')
     pendingRoute.current = null
