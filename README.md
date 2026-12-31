@@ -8,6 +8,8 @@ Migration `0006_absenta_super_admin.sql` grants active app administrators access
 
 Migration `0009_flexible_approver_routing.sql` supports dual-role business unit PM assignments (`pm`, `hr`, or `gm`), per-job default functional approvers (`am` or `pm`, such as a Marketing Manager), automatic approval-chain deduplication so one person approves once per request, and dynamic job-title labels in the review timeline and leave receipt PDF.
 
+Release `0.1.7` adds a local 30-day profile cache (`absenta.account-cache.v1`) for instant cold-start sign-in restoration, automatic session refresh before sign-out on expired access tokens, resilience to brief network drops, and disambiguates the `employees_job_title_id_fkey` PostgREST relationship in profile loading.
+
 Phase 5 adds the Absenta MCP with seven tools for reading leave data and managing your own leave. The same contract is available over Streamable HTTP and local stdio. See the [MCP guide](mcp-server/README.md) for setup and OAuth requirements.
 
 ## Run locally

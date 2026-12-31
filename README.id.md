@@ -8,6 +8,8 @@ Migrasi `0006_absenta_super_admin.sql` memberi Admin Aplikasi Utama yang aktif a
 
 Migrasi `0009_flexible_approver_routing.sql` mendukung penunjukan PM unit bisnis dari akun `pm`, `hr`, atau `gm`, Atasan Fungsional Default per jabatan (`am` atau `pm`, misalnya Marketing Manager), deduplikasi otomatis rantai persetujuan agar satu orang cukup menyetujui satu kali per pengajuan, serta label jabatan dinamis di linimasa persetujuan dan bukti cuti PDF.
 
+Rilis `0.1.7` menambahkan cache profil lokal 30 hari (`absenta.account-cache.v1`) agar sesi langsung pulih tanpa meminta login ulang saat aplikasi ditutup dan dibuka lagi, penyegaran token otomatis sebelum logout saat token akses kedaluwarsa, ketahanan terhadap gangguan jaringan sesaat, serta perbaikan relasi `employees_job_title_id_fkey` saat memuat profil.
+
 Fase 5 menambahkan MCP Absenta dengan tujuh tool untuk membaca data cuti dan mengelola cuti pribadi. Kontrak yang sama tersedia melalui Streamable HTTP dan stdio lokal. Lihat [panduan MCP](mcp-server/README.md) untuk pemasangan dan prasyarat OAuth.
 
 ## Jalankan secara lokal
