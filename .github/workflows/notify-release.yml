@@ -1,53 +1,18 @@
-name: Notify App Release
+name: Notify App Update
 
 on:
   release:
     types: [published]
   workflow_dispatch:
-    inputs:
-      version:
-        description: Release version (for example 0.1.12)
-        required: true
-        type: string
-      notes:
-        description: Optional release notes
-        required: false
-        type: string
-
-permissions:
-  contents: read
 
 jobs:
-  notify-release:
-    if: github.event_name == 'workflow_dispatch' || (!github.event.release.draft && !github.event.release.prerelease)
+  notify:
+    if: github.event_name == 'workflow_dispatch' || (github.event.release.draft == false && github.event.release.prerelease == false)
     runs-on: ubuntu-latest
     steps:
-      - name: Send release notification request
-        env:
-          ABSENTA_RELEASE_WEBHOOK_SECRET: ${{ secrets.ABSENTA_RELEASE_WEBHOOK_SECRET }}
-          NOTIFY_URL: https://ergirrjijqalrgpdudct.supabase.co/functions/v1/notify-app-update
-          EVENT_NAME: ${{ github.event_name }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          RELEASE_BODY: ${{ github.event.release.body }}
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_NOTES: ${{ inputs.notes }}
+      - name: Trigger Absenta release push notification
         run: |
-          if [ -z "${ABSENTA_RELEASE_WEBHOOK_SECRET}" ]; then
-            echo "ABSENTA_RELEASE_WEBHOOK_SECRET is not configured." >&2
-            exit 1
-          fi
-
-          node -e '
-            const fs = require("node:fs");
-            const isDispatch = process.env.EVENT_NAME === "workflow_dispatch";
-            const version = isDispatch ? (process.env.INPUT_VERSION || "") : (process.env.RELEASE_TAG || "");
-            const notes = isDispatch ? (process.env.INPUT_NOTES || "") : (process.env.RELEASE_BODY || "");
-            fs.writeFileSync("payload.json", JSON.stringify({ version, notes }));
-          '
-
-          curl --fail-with-body -sS -X POST "${NOTIFY_URL}" \
+          curl --silent --show-error --fail-with-body \
+            -X POST "https://ergirrjijqalrgpdudct.supabase.co/functions/v1/notify-app-update" \
             -H "Content-Type: application/json" \
-            -H "x-absenta-release-secret: ${ABSENTA_RELEASE_WEBHOOK_SECRET}" \
-            --data-binary @payload.json
-          echo ""
-          rm -f payload.json
+            -d '{}'

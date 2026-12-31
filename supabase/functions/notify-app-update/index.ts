@@ -1,7 +1,7 @@
+const LATEST_GITHUB_MANIFEST_URL = 'https://github.com/Finarfin12/Absenta/releases/latest/download/latest.json'
 const semverPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 const maxNotesLength = 280
 const maxTitleLength = 120
-const maxRequestBodyLength = 65_536
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -66,7 +66,7 @@ export function normalizeReleasePayload(payload: unknown): NormalizedReleasePayl
     return {
       ok: false,
       error: 'invalid_payload',
-      message: 'Format payload rilis tidak valid.',
+      message: 'Format manifest rilis tidak valid.',
     }
   }
 
@@ -103,25 +103,34 @@ export function createNotifyAppUpdateHandler(env: Environment, fetcher: typeof f
     }
 
     const expectedSecret = env('ABSENTA_RELEASE_WEBHOOK_SECRET')
-    const providedSecret = request.headers.get('x-absenta-release-secret') ?? ''
-    if (!expectedSecret || !providedSecret || !constantTimeEqual(providedSecret, expectedSecret)) {
-      return reply({ error: 'unauthorized', message: 'Secret rilis tidak valid.' }, 401)
-    }
-
-    let rawPayload: unknown
-    try {
-      const rawText = await request.text()
-      if (!rawText || rawText.length > maxRequestBodyLength) {
-        return reply({ error: 'invalid_payload', message: 'Body permintaan tidak valid.' }, 400)
+    if (expectedSecret) {
+      const providedSecret = request.headers.get('x-absenta-release-secret') ?? ''
+      if (!providedSecret || !constantTimeEqual(providedSecret, expectedSecret)) {
+        return reply({ error: 'unauthorized', message: 'Secret rilis tidak valid.' }, 401)
       }
-      rawPayload = JSON.parse(rawText)
-    } catch {
-      return reply({ error: 'invalid_payload', message: 'Format JSON tidak valid.' }, 400)
     }
 
-    const normalized = normalizeReleasePayload(rawPayload)
+    const manifestUrl = env('ABSENTA_RELEASE_MANIFEST_URL') || LATEST_GITHUB_MANIFEST_URL
+    let manifestPayload: unknown
+    try {
+      const upstream = await fetcher(manifestUrl, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'Absenta-Release-Notifier',
+        },
+        signal: AbortSignal.timeout(10_000),
+      })
+      if (!upstream.ok) {
+        return reply({ error: 'manifest_unavailable', message: 'Manifest rilis GitHub tidak tersedia.' }, 502)
+      }
+      manifestPayload = await upstream.json()
+    } catch {
+      return reply({ error: 'manifest_unavailable', message: 'Gagal menghubungi GitHub Releases.' }, 502)
+    }
+
+    const normalized = normalizeReleasePayload(manifestPayload)
     if (!normalized.ok) {
-      return reply({ error: normalized.error, message: normalized.message }, 400)
+      return reply({ error: normalized.error, message: normalized.message }, 502)
     }
 
     const supabaseUrl = env('SUPABASE_URL')
