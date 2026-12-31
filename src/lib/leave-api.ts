@@ -90,10 +90,12 @@ export async function previewLeave(dates: LeaveDates, request: string | null, si
   return data as Preview
 }
 
-export async function listRequests(employee: string, page: number, signal: AbortSignal) {
-  const { data, error } = await supabase!.from('leave_requests').select(
+export async function listRequests(employee: string, page: number, signal: AbortSignal, status?: LeaveStatus | null) {
+  let query = supabase!.from('leave_requests').select(
     'id,request_code,start_date,end_date,duration_type,working_days,status',
-  ).eq('employee_id', employee).order('created_at', { ascending: false }).order('id', { ascending: false })
+  ).eq('employee_id', employee)
+  if (status) query = query.eq('status', status)
+  const { data, error } = await query.order('created_at', { ascending: false }).order('id', { ascending: false })
     .range(page * pageSize, (page + 1) * pageSize).abortSignal(signal)
     .overrideTypes<Pick<LeaveRequest, 'id' | 'request_code' | 'start_date' | 'end_date' | 'duration_type' | 'working_days' | 'status'>[], { merge: false }>()
   if (error) reject(error)

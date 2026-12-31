@@ -63,7 +63,8 @@ pub fn run() {
         .setup(|app| windows_notifications::setup(app).map_err(Into::into))
         .on_window_event(windows_notifications::on_window_event)
         .invoke_handler(tauri::generate_handler![
-            windows_notifications::show_windows_notification
+            windows_notifications::show_windows_notification,
+            windows_notifications::set_allow_close
         ]);
     builder
         .run(tauri::generate_context!())

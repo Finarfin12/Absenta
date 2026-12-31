@@ -6,6 +6,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import android.webkit.WebView
 import app.tauri.annotation.Command
@@ -28,9 +30,17 @@ class AndroidPushPlugin(private val host: Activity) : Plugin(host) {
         capture(host.intent)
         if (Build.VERSION.SDK_INT >= 26) {
             val manager = host.getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(
-                NotificationChannel("absenta_leave", "Pembaruan pengajuan cuti", NotificationManager.IMPORTANCE_DEFAULT)
-            )
+            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val audioAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val channel = NotificationChannel("absenta_alerts_v2", "Notifikasi Absenta", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(soundUri, audioAttrs)
+                enableVibration(true)
+                enableLights(true)
+            }
+            manager.createNotificationChannel(channel)
         }
     }
 

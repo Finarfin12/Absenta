@@ -12,6 +12,8 @@ Rilis `0.1.7` menambahkan cache profil lokal 30 hari (`absenta.account-cache.v1`
 
 Rilis `0.1.8` (dengan migrasi `0010_clear_read_notifications.sql`) menambahkan deep-link klik/tap penuh untuk notifikasi pembaruan (`#/pengaturan`) dan pengumuman libur (`#/beranda`) di Pusat Notifikasi, Push Android, dan Toast Windows, deduplikasi badge notifikasi pembaruan, tombol Hapus yang dibaca, banner status offline halus, perluasan pencarian karyawan HR (jabatan, bisnis unit, peran), serta perbaikan typo teks loading.
 
+Rilis `0.1.9` memperbaiki error penguncian System Tray saat auto-update Windows (`set_allow_close`), mengalihkan unduh lampiran di Cuti saya ke native file picker Android/Windows (`downloadBlob`), menambahkan sinkronisasi realtime `DELETE` untuk Pusat Notifikasi, menambahkan cek pembaruan berkala tiap 6 jam dan saat kembali online, menambahkan filter status di Cuti saya, pencarian cepat di Antrean persetujuan, tombol Keluar di halaman Profil, perbaikan typo loading delegasi, serta menaikkan Push Notifikasi Android ke kanal `absenta_alerts_v2` berprioritas tinggi dengan nada dering sistem dan getar.
+
 Fase 5 menambahkan MCP Absenta dengan tujuh tool untuk membaca data cuti dan mengelola cuti pribadi. Kontrak yang sama tersedia melalui Streamable HTTP dan stdio lokal. Lihat [panduan MCP](mcp-server/README.md) untuk pemasangan dan prasyarat OAuth.
 
 ## Jalankan secara lokal

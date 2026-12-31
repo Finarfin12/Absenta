@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use serde::Serialize;
 use tauri::{
     menu::{Menu, MenuItem},
@@ -11,6 +12,8 @@ use windows::{
     Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID,
     UI::Notifications::{ToastNotification, ToastNotificationManager, ToastTemplateType},
 };
+
+static ALLOW_CLOSE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Serialize)]
 struct NotificationTarget {
@@ -69,7 +72,7 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     }
     match event {
         WindowEvent::CloseRequested { api, .. } => {
-            if window.hide().is_ok() {
+            if !ALLOW_CLOSE.load(Ordering::SeqCst) && window.hide().is_ok() {
                 api.prevent_close();
             }
         }
@@ -110,6 +113,11 @@ fn show_toast(
     ))?;
     ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from("id.absenta.app"))?
         .Show(&toast)
+}
+
+#[tauri::command]
+pub fn set_allow_close(allow: bool) {
+    ALLOW_CLOSE.store(allow, Ordering::SeqCst);
 }
 
 #[tauri::command]

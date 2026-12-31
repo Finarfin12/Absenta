@@ -297,7 +297,8 @@ export function createBroadcastAnnouncementHandler(env: Environment, fetcher = f
                   priority: 'HIGH',
                   notification: {
                     tag,
-                    channel_id: 'absenta_leave',
+                    channel_id: 'absenta_alerts_v2',
+                    sound: 'default',
                   },
                 },
               },

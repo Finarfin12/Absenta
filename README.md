@@ -12,6 +12,8 @@ Release `0.1.7` adds a local 30-day profile cache (`absenta.account-cache.v1`) f
 
 Release `0.1.8` (with migration `0010_clear_read_notifications.sql`) adds full notification deep-linking across the in-app inbox, Android push taps, and Windows toasts (`app_update` to Settings, `holiday_announcement` to Home/Calendar), deduplicates update unread badges, adds a Clear Read Notifications action, displays a subtle offline status banner, expands HR employee search to job title, business unit, and role, and fixes the review loading fallback text.
 
+Release `0.1.9` fixes the Windows System Tray lock during NSIS auto-updates (`set_allow_close`), switches personal leave attachment downloads to native file pickers on Android and Windows (`downloadBlob`), adds realtime `DELETE` notification sync, adds periodic 6-hour and reconnect update checks, adds status filtering in My Leave, adds quick search in the Approval Queue, adds a Sign Out button in Profile, fixes the delegation loading fallback text, and upgrades Android push notifications to the high-priority `absenta_alerts_v2` channel with default system ringtone and vibration.
+
 Phase 5 adds the Absenta MCP with seven tools for reading leave data and managing your own leave. The same contract is available over Streamable HTTP and local stdio. See the [MCP guide](mcp-server/README.md) for setup and OAuth requirements.
 
 ## Run locally

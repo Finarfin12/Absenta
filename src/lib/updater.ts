@@ -41,6 +41,12 @@ export function isAndroidRuntime(): boolean {
   return typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent)
 }
 
+export async function setDesktopAllowClose(allow: boolean): Promise<void> {
+  if (!isTauriRuntime() || isAndroidRuntime()) return
+  const { invoke } = await import('@tauri-apps/api/core')
+  await invoke('set_allow_close', { allow })
+}
+
 export function compareSemver(a: string, b: string): number {
   const parse = (value: string) =>
     value.trim().replace(/^v/i, '').split('-')[0].split('.').map(part => Number.parseInt(part, 10) || 0)
@@ -104,18 +110,24 @@ export async function checkForAppUpdate(options?: { silent?: boolean; manifestUr
         install: async (onProgress) => {
           let total = 0
           let downloaded = 0
-          await update.downloadAndInstall(event => {
-            if (event.event === 'Started') {
-              total = event.data.contentLength ?? 0
-              onProgress?.(total > 0 ? 0 : null)
-            } else if (event.event === 'Progress') {
-              downloaded += event.data.chunkLength
-              onProgress?.(total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : null)
-            } else if (event.event === 'Finished') {
-              onProgress?.(100)
-            }
-          })
-          await relaunch()
+          await setDesktopAllowClose(true)
+          try {
+            await update.downloadAndInstall(event => {
+              if (event.event === 'Started') {
+                total = event.data.contentLength ?? 0
+                onProgress?.(total > 0 ? 0 : null)
+              } else if (event.event === 'Progress') {
+                downloaded += event.data.chunkLength
+                onProgress?.(total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : null)
+              } else if (event.event === 'Finished') {
+                onProgress?.(100)
+              }
+            })
+            await relaunch()
+          } catch (error) {
+            await setDesktopAllowClose(false).catch(() => {})
+            throw error
+          }
         },
       }
     } catch (error) {

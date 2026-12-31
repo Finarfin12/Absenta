@@ -32,6 +32,7 @@ export function useNotifications(recipient: string | undefined, windowsEnabled: 
     const filter = { schema: 'public', table: 'notifications', filter: 'recipient_id=eq.' + recipient }
     const channel = client.channel('absenta-notifications:' + recipient)
       .on('postgres_changes', { event: 'UPDATE', ...filter }, () => { if (!disposed) refresh() })
+      .on('postgres_changes', { event: 'DELETE', ...filter }, () => { if (!disposed) refresh() })
       .on('postgres_changes', { event: 'INSERT', ...filter }, event => {
         if (disposed) return
         refresh()

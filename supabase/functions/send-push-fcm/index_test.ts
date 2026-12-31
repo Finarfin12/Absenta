@@ -39,7 +39,8 @@ Deno.test('mock re-reads event by ID, uses authoritative recipient and makes no 
 Deno.test('FCM data opens the request and invalid targets are distinguished from invalid payloads', () => {
   const result = pushMessage(row, 'fixture-token')
   deepStrictEqual(result.message.data, { notification_id: id, request_id: requestId, type: 'approval_needed' })
-  equal(result.message.android.notification.channel_id, 'absenta_leave')
+  equal(result.message.android.notification.channel_id, 'absenta_alerts_v2')
+  equal(result.message.android.notification.sound, 'default')
   const fcm = 'type.googleapis.com/google.firebase.fcm.v1.FcmError'
   const badRequest = 'type.googleapis.com/google.rpc.BadRequest'
   equal(invalidTarget(404, [{ '@type': fcm, errorCode: 'UNREGISTERED' }]), true)

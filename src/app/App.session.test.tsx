@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   refreshSession: vi.fn<() => Promise<{ data: { session: { user: { id: string } } | null }; error: unknown }>>(),
   signOut: vi.fn<(opts?: { scope?: string }) => Promise<{ error: unknown }>>(),
   rpc: vi.fn<(fn: string, args?: unknown) => Promise<{ error: unknown }>>(),
+  checkForAppUpdate: vi.fn<(opts?: { silent?: boolean }) => Promise<unknown>>(async () => null),
 }))
 
 type HookSlot =
@@ -95,7 +96,7 @@ vi.mock('../lib/account', () => ({
 }))
 
 vi.mock('../lib/updater', () => ({
-  checkForAppUpdate: vi.fn(async () => null),
+  checkForAppUpdate: mocks.checkForAppUpdate,
   openUpdateDownloadUrl: vi.fn(async () => {}),
 }))
 
@@ -112,9 +113,10 @@ vi.mock('../features/notifications/native', () => ({
   useNativeNotifications: vi.fn(),
 }))
 
-import { App } from './App'
+import { App, UPDATE_CHECK_INTERVAL_MS } from './App'
 import { ACCOUNT_CACHE_KEY, readAccountCache, writeAccountCache } from '../lib/sessionCache'
 import { Settings } from '../features/settings/Settings'
+import { Profile as ProfilePage } from '../features/profile/Profile'
 
 const profileU1: Profile = {
   id: 'emp-1',
@@ -187,7 +189,7 @@ function createHarness(initialHash = '#/') {
 
   const windowListeners = new Map<string, Set<EventListener>>()
   const docListeners = new Map<string, Set<EventListener>>()
-  const timers = new Map<number, { fn: () => void; interval: boolean }>()
+  const timers = new Map<number, { fn: () => void; interval: boolean; delay?: number }>()
   let nextTimerId = 1
 
   const fakeWindow = {
@@ -209,9 +211,9 @@ function createHarness(initialHash = '#/') {
     clearTimeout: (id?: number) => {
       if (id !== undefined) timers.delete(id)
     },
-    setInterval: (fn: () => void) => {
+    setInterval: (fn: () => void, delay?: number) => {
       const id = nextTimerId++
-      timers.set(id, { fn, interval: true })
+      timers.set(id, { fn, interval: true, delay })
       return id
     },
     clearInterval: (id?: number) => {
@@ -288,6 +290,12 @@ function createHarness(initialHash = '#/') {
     await flushMicrotasks()
   }
 
+  async function runIntervals(delay?: number) {
+    const due = Array.from(timers.values()).filter(item => item.interval && (delay === undefined || item.delay === delay))
+    for (const item of due) item.fn()
+    await flushMicrotasks()
+  }
+
   function cleanup() {
     for (const slot of hookState.slots) {
       if (slot.kind === 'effect' && typeof slot.cleanup === 'function') {
@@ -305,6 +313,7 @@ function createHarness(initialHash = '#/') {
     flushEffects,
     settle,
     runTimeouts,
+    runIntervals,
     flushMicrotasks,
     emitVisibility,
     emitWindow: (type: string) => {
@@ -553,6 +562,55 @@ describe('App session persistence & recovery (SC-02..SC-08)', () => {
     harness.emitWindow('online')
     harness.settle()
     expect(findElement(harness.getTree(), el => el.props?.className === 'offline-banner')).toBeNull()
+    harness.cleanup()
+  })
+
+  it('V19-02: re-checks for updates on online event and every 6 hours', async () => {
+    mocks.checkForAppUpdate.mockClear()
+    const harness = createHarness('#/')
+    harness.settle()
+    await harness.flushMicrotasks()
+
+    expect(mocks.checkForAppUpdate).toHaveBeenCalledTimes(1)
+    expect(mocks.checkForAppUpdate).toHaveBeenLastCalledWith({ silent: true })
+
+    harness.emitWindow('online')
+    await harness.flushMicrotasks()
+    expect(mocks.checkForAppUpdate).toHaveBeenCalledTimes(2)
+    expect(mocks.checkForAppUpdate).toHaveBeenLastCalledWith({ silent: true })
+
+    await harness.runIntervals(UPDATE_CHECK_INTERVAL_MS)
+    expect(mocks.checkForAppUpdate).toHaveBeenCalledTimes(3)
+    expect(mocks.checkForAppUpdate).toHaveBeenLastCalledWith({ silent: true })
+
+    harness.cleanup()
+    harness.emitWindow('online')
+    await harness.flushMicrotasks()
+    expect(mocks.checkForAppUpdate).toHaveBeenCalledTimes(3)
+  })
+
+  it('V19-05 (F-08): renders Keluar button on Profile and calls signOut on click', async () => {
+    writeAccountCache({ authId: 'u1', profile: profileU1, device: 'dev-1' })
+    const harness = createHarness('#/profil')
+    harness.settle()
+
+    const profileEl = findElement(harness.getTree(), el => el.type === ProfilePage)
+    expect(profileEl).not.toBeNull()
+    expect(typeof profileEl?.props?.signOut).toBe('function')
+
+    const signOutSpy = vi.fn(async () => {})
+    const renderedProfile = ProfilePage({ employee: profileU1, signOut: signOutSpy })
+    const logoutBtn = findElement(renderedProfile, el => typeof el.props?.onClick === 'function' && collectText(el).includes('Keluar'))
+    expect(logoutBtn).not.toBeNull()
+
+    ;(logoutBtn!.props!.onClick as () => void)()
+    await harness.flushMicrotasks()
+    expect(signOutSpy).toHaveBeenCalledTimes(1)
+
+    await (profileEl!.props!.signOut as () => Promise<void>)()
+    expect(mocks.rpc).toHaveBeenCalledWith('fn_revoke_device', { p_device: 'dev-1' })
+    expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'local' })
+    expect(localStorage.getItem(ACCOUNT_CACHE_KEY)).toBeNull()
     harness.cleanup()
   })
 })

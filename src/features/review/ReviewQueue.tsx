@@ -27,6 +27,16 @@ export function approverOnLeaveLabel(approval: Pick<ReviewApproval, 'role' | 'as
   return `${title || approval.role.toUpperCase()} sedang cuti`
 }
 
+export function matchesReviewSearch(
+  row: Pick<ReviewRow, 'employee_name' | 'unit_name' | 'request_code'>,
+  query: string,
+): boolean {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return true
+  return [row.employee_name, row.unit_name, row.request_code]
+    .some(value => (value ?? '').toLowerCase().includes(needle))
+}
+
 export function ReviewQueue({ role, canManageAdmin, requestId, cancellations }: {
   role: EmployeeRole; canManageAdmin: boolean; requestId?: string; cancellations: boolean
 }) {
@@ -51,6 +61,7 @@ export function ReviewQueue({ role, canManageAdmin, requestId, cancellations }: 
     }
     return rows
   })
+  const [query, setQuery] = useState('')
   const nowMs = Date.now()
   if (requestId) return <>
     <a className="button button-secondary review-back" href={base}>Kembali ke antrean</a>
@@ -58,6 +69,7 @@ export function ReviewQueue({ role, canManageAdmin, requestId, cancellations }: 
       ? <ReviewDetail row={data[0]} cancellations={cancellations} reload={reload} />
       : <p>Pengajuan ini tidak tersedia di antrean.</p>}
   </>
+  const filtered = data ? data.filter(row => matchesReviewSearch(row, query)) : undefined
   return <>
     <div className="leave-heading">
       <h1>{cancellations ? 'Permintaan pembatalan' : 'Antrean persetujuan'}</h1>
@@ -68,10 +80,21 @@ export function ReviewQueue({ role, canManageAdmin, requestId, cancellations }: 
       {cancellations ? (role === 'hr' ? 'Antrean persetujuan' : 'Administrasi') : 'Permintaan pembatalan'}
     </a>}
     {!cancellations && role === 'gm' && <GmSummary />}
+    <div className="field" style={{ maxWidth: 360, marginBottom: 14 }}>
+      <label htmlFor="review-search">Cari pengajuan</label>
+      <input
+        id="review-search"
+        type="search"
+        value={query}
+        onChange={event => setQuery(event.target.value)}
+        placeholder="Cari nama, unit, atau kode"
+      />
+    </div>
     <Card className="leave-list" aria-label={cancellations ? 'Daftar pembatalan' : 'Daftar antrean persetujuan'}>
-      {!data ? <div className="leave-empty"><LoadState error={error} reload={reload} /></div>
+      {!filtered || !data ? <div className="leave-empty"><LoadState error={error} reload={reload} /></div>
         : data.length === 0 ? <p className="leave-empty">Belum ada pengajuan dalam antrean.</p>
-        : <ul>{data.map(row => {
+        : filtered.length === 0 ? <p className="leave-empty">Tidak ada pengajuan yang cocok dengan pencarian.</p>
+        : <ul>{filtered.map(row => {
           const overdue = (row.status === 'pending' || row.status === 'cancel_requested')
             && !!row.created_at
             && isPendingOverdue(row.created_at, nowMs)

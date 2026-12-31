@@ -37,7 +37,7 @@ export function pushMessage(row: Notification, token: string) {
     data: { notification_id: row.id, request_id: row.reference_request_id ?? '', type: row.type },
     // Only a brief prompt is shown on a locked device. Details remain behind Absenta sign-in.
     notification: { title: 'Absenta', body: 'Ada pembaruan pengajuan cuti.' },
-    android: { priority: 'HIGH', notification: { tag: row.id, channel_id: 'absenta_leave' } },
+    android: { priority: 'HIGH', notification: { tag: row.id, channel_id: 'absenta_alerts_v2', sound: 'default' } },
   } }
 }
 

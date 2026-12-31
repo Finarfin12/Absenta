@@ -6,9 +6,10 @@ import { supabase, type Profile } from '../../lib/account'
 import { formatHolidayCountdown, getNextOfficialHoliday, getTodayOnLeave } from '../../lib/dailySummary'
 import type { EmployeeRole } from '../../lib/leave'
 import {
-  cancelLeave, fetchBalance, fetchCalendar, getRequest, leaveBucket, listRequests, pageSize, type LeaveRequest, type LedgerEntry,
+  cancelLeave, fetchBalance, fetchCalendar, getRequest, leaveBucket, listRequests, pageSize, type LeaveRequest, type LeaveStatus, type LedgerEntry,
 } from '../../lib/leave-api'
 import { downloadLeaveReceiptPdf } from '../../lib/leaveReceiptPdf'
+import { downloadBlob } from '../review/download'
 import { Calendar } from './Calendar'
 import { LeaveForm } from './LeaveForm'
 import { dateRange, dateValue, displayStatus, durationLabels, formatDay, formatDays, formatTime, LoadState, Pagination, StatusBadge, TextArea, toDate, today, useLoad } from './shared'
@@ -103,14 +104,36 @@ function DailySummaryCard() {
 
 function Requests({ employee }: { employee: string }) {
   const [page, setPage] = useState(0)
-  const { data, error, reload } = useLoad(employee + '/' + page, signal => listRequests(employee, page, signal))
+  const [statusFilter, setStatusFilter] = useState<'' | LeaveStatus>('')
+  const { data, error, reload } = useLoad(
+    employee + '/' + page + '/' + (statusFilter || 'all'),
+    signal => listRequests(employee, page, signal, statusFilter || null),
+  )
   return <>
     <div className="leave-heading">
       <div><h1>Cuti saya</h1><p>Lihat status dan detail pengajuan cuti Anda.</p></div>
       <a className="button button-primary" href="#/ajukan-cuti"><Plus size={18} aria-hidden="true" />Ajukan cuti</a>
     </div>
+    <div className="field" style={{ maxWidth: 260, marginBottom: 14 }}>
+      <label htmlFor="requests-status-filter">Status</label>
+      <select
+        id="requests-status-filter"
+        value={statusFilter}
+        onChange={event => {
+          setStatusFilter(event.target.value as '' | LeaveStatus)
+          setPage(0)
+        }}
+      >
+        <option value="">Semua status</option>
+        <option value="pending">Menunggu</option>
+        <option value="approved">Disetujui</option>
+        <option value="rejected">Ditolak</option>
+        <option value="cancel_requested">Pembatalan diajukan</option>
+        <option value="cancelled">Dibatalkan</option>
+      </select>
+    </div>
     <Card className="leave-list" aria-label="Daftar pengajuan">
-      {data ? data.length === 0 ? <p className="leave-empty">Belum ada pengajuan cuti.</p> : <>
+      {data ? data.length === 0 ? <p className="leave-empty">{statusFilter ? 'Belum ada pengajuan dengan status ini.' : 'Belum ada pengajuan cuti.'}</p> : <>
         <ul>{data.slice(0, pageSize).map(row => <li key={row.id}>
           <a className="leave-request-link" href={'#/cuti-saya/' + row.id}>
             <div><strong>{dateRange(row.start_date, row.end_date)}</strong><p>{row.request_code} · {formatDays(row.working_days)}</p></div>
@@ -168,12 +191,9 @@ function Detail({ employee, profile, id, editing }: { employee: string; profile?
     try {
       const result = await supabase!.storage.from(leaveBucket).download(path)
       if (result.error) { setMessage('Lampiran belum bisa diunduh.'); return }
-      const url = URL.createObjectURL(result.data)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = 'lampiran-cuti.' + path.split('.').at(-1)
-      link.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+      const ext = path.split('.').at(-1)
+      const filename = `${data?.request_code || 'lampiran-cuti'}.${ext}`
+      await downloadBlob(result.data, filename)
     } catch {
       setMessage('Lampiran belum bisa diunduh.')
     } finally {

@@ -23,6 +23,7 @@ const ReviewPages = lazy(() => import('../features/review/ReviewPages').then(mod
 const leaveTitles = { account: 'Beranda', apply: 'Ajukan cuti', requests: 'Cuti saya', balance: 'Riwayat saldo' }
 const titles = { home: '', ...leaveTitles, ...reviewTitles, settings: 'Pengaturan', notifications: 'Pusat Notifikasi', login: 'Masuk', recover: 'Lupa kata sandi', profile: 'Profil' }
 const reviewRequestRoute = /^#\/(persetujuan|pembatalan)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i
+export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 function isReviewPage(page: keyof typeof titles): page is ReviewPage {
   return Object.hasOwn(reviewTitles, page)
@@ -125,10 +126,19 @@ export function App() {
 
   useEffect(() => {
     let active = true
-    void checkForAppUpdate({ silent: true }).then(info => {
-      if (active && info) setUpdateInfo(info)
-    })
-    return () => { active = false }
+    const runCheck = () => {
+      void checkForAppUpdate({ silent: true }).then(info => {
+        if (active && info) setUpdateInfo(info)
+      })
+    }
+    runCheck()
+    const interval = window.setInterval(runCheck, UPDATE_CHECK_INTERVAL_MS)
+    window.addEventListener('online', runCheck)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+      window.removeEventListener('online', runCheck)
+    }
   }, [])
 
   useEffect(() => {
@@ -371,7 +381,7 @@ export function App() {
       loadMore={() => setNotificationLimit(value => value + pageSize)}
       more={(notifications.rows?.length ?? 0) > notificationLimit} error={notifications.error} refresh={notifications.refresh}
       updateInfo={updateInfo} updateUnread={localUpdateUnread} onMarkUpdateRead={markUpdateRead} />}
-    {page === 'profile' && account && <Profile employee={account.profile} />}
+    {page === 'profile' && account && <Profile employee={account.profile} signOut={signOut} />}
     {isLeavePage(page) && account && <Suspense fallback={<main id="main" className="leave-shell" tabIndex={-1}>
       <h1>{title}</h1><p role="status">Memuat halaman…</p>
     </main>}>
