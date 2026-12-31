@@ -14,7 +14,11 @@ Rilis `0.1.8` (dengan migrasi `0010_clear_read_notifications.sql`) menambahkan d
 
 Rilis `0.1.9` memperbaiki error penguncian System Tray saat auto-update Windows (`set_allow_close`), mengalihkan unduh lampiran di Cuti saya ke native file picker Android/Windows (`downloadBlob`), menambahkan sinkronisasi realtime `DELETE` untuk Pusat Notifikasi, menambahkan cek pembaruan berkala tiap 6 jam dan saat kembali online, menambahkan filter status di Cuti saya, pencarian cepat di Antrean persetujuan, tombol Keluar di halaman Profil, perbaikan typo loading delegasi, serta menaikkan Push Notifikasi Android ke kanal `absenta_alerts_v2` berprioritas tinggi dengan nada dering sistem dan getar.
 
-Fase 5 menambahkan MCP Absenta dengan tujuh tool untuk membaca data cuti dan mengelola cuti pribadi. Kontrak yang sama tersedia melalui Streamable HTTP dan stdio lokal. Lihat [panduan MCP](mcp-server/README.md) untuk pemasangan dan prasyarat OAuth.
+Rilis `0.1.10` (dengan migrasi `0011_absenta_mcp_v2.sql` dan `0012_annual_quota_bulk.sql`) memperluas MCP Absenta menjadi sembilan tool (`absenta_list_my_leaves` dan `absenta_decide_approval` dengan `approval_id` pada antrean persetujuan), menambahkan distribusi kuota tahunan massal 1 klik untuk seluruh karyawan aktif (`fn_grant_annual_quota`), menampilkan rincian tahun kalender dan kekurangan saldo di form Ajukan Cuti, serta menambahkan tombol cepat Koreksi balik untuk penyesuaian saldo HR tanpa mengubah sifat buku besar *append-only*.
+
+Rilis `0.1.11` (dengan migrasi `0013_csv_import_and_approval_reminders.sql`) menambahkan ekspor dan impor CSV karyawan massal untuk HR lengkap dengan unduh template dan validasi per baris (`fn_import_employees_csv`), menambahkan pengingat persetujuan otomatis dan manual untuk antrean tertunda lebih dari 48 jam (`fn_send_overdue_approval_reminders` dengan jadwal `pg_cron` dan deep-link `approval_reminder`), serta memungkinkan unduh draf dan ringkasan cuti dalam format PDF langsung dari form pengajuan maupun halaman detail untuk semua status.
+
+Fase 5 menambahkan MCP Absenta dengan sembilan tool untuk membaca data cuti, mengelola cuti pribadi, dan memproses persetujuan. Kontrak yang sama tersedia melalui Streamable HTTP dan stdio lokal. Lihat [panduan MCP](mcp-server/README.md) untuk pemasangan dan prasyarat OAuth.
 
 ## Jalankan secara lokal
 

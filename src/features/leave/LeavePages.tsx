@@ -34,7 +34,7 @@ export function LeavePages({ page, employee, role, canManageAdmin, profile, requ
     <LeaveNav page={page} role={role} canManageAdmin={canManageAdmin} />
     {page === 'account' && <DailySummaryCard />}
     {page === 'account' && <Calendar role={role} />}
-    {page === 'apply' && <LeaveForm employee={employee} />}
+    {page === 'apply' && <LeaveForm employee={employee} profile={profile} />}
     {page === 'requests' && (requestId ? <Detail key={requestId} employee={employee} profile={profile} id={requestId} editing={editing} /> : <Requests employee={employee} />)}
     {page === 'balance' && <BalanceHistory employee={employee} />}
     {page === 'account' && <div className="form-actions">
@@ -153,7 +153,12 @@ function Detail({ employee, profile, id, editing }: { employee: string; profile?
   const [download, setDownload] = useState(false)
   const [receiptBusy, setReceiptBusy] = useState(false)
   const editable = data?.status === 'pending' && data.end_date >= today()
-  if (editing && data && editable) return <LeaveForm key={data.updated_at} request={data} employee={employee} />
+  if (editing && data && editable) return <LeaveForm key={data.updated_at} request={data} employee={employee} profile={profile} />
+
+  const pdfButtonLabel = !data ? 'Unduh PDF'
+    : (data.status === 'approved' || data.status === 'completed') ? 'Unduh bukti cuti'
+    : (data.status === 'pending' || data.status === 'cancel_requested') ? 'Unduh draf PDF'
+    : 'Unduh ringkasan PDF'
 
   async function downloadReceipt() {
     if (!data || receiptBusy) return
@@ -162,6 +167,7 @@ function Detail({ employee, profile, id, editing }: { employee: string; profile?
     try {
       await downloadLeaveReceiptPdf({
         request_code: data.request_code,
+        status: data.status,
         employee_name: profile?.full_name ?? 'Karyawan',
         employee_code: profile?.employee_code ?? null,
         business_unit_name: profile?.business_units?.name ?? null,
@@ -169,6 +175,7 @@ function Detail({ employee, profile, id, editing }: { employee: string; profile?
         end_date: data.end_date,
         duration_type: data.duration_type,
         working_days: data.working_days,
+        reason: data.reason,
         approvals: data.leave_approvals
           .slice()
           .sort((a, b) => a.sequence_order - b.sequence_order)
@@ -179,7 +186,7 @@ function Detail({ employee, profile, id, editing }: { employee: string; profile?
           })),
       })
     } catch {
-      setMessage('Bukti cuti belum bisa diunduh.')
+      setMessage('Dokumen PDF belum bisa diunduh.')
     } finally {
       setReceiptBusy(false)
     }
@@ -221,9 +228,9 @@ function Detail({ employee, profile, id, editing }: { employee: string; profile?
           </Button>}
           {message && <p role="status">{message}</p>}
           <div className="form-actions">
-            {data.status === 'approved' && <Button variant="secondary" disabled={receiptBusy} onClick={() => void downloadReceipt()}>
-              <FileDown size={17} aria-hidden="true" />{receiptBusy ? 'Menyiapkan PDF…' : 'Unduh bukti cuti'}
-            </Button>}
+            <Button variant="secondary" disabled={receiptBusy} onClick={() => void downloadReceipt()}>
+              <FileDown size={17} aria-hidden="true" />{receiptBusy ? 'Menyiapkan PDF…' : pdfButtonLabel}
+            </Button>
             {editable && <>
               <a className="button button-primary" href={'#/cuti-saya/' + data.id + '/ubah'}>Ubah pengajuan</a>
               <Button variant="secondary" onClick={() => setCancel(true)}>Batalkan pengajuan</Button>

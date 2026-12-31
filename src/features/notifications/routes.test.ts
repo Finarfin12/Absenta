@@ -89,6 +89,7 @@ describe('notificationRoute (NUI-01)', () => {
 
   it('keeps leave notification routes intact for valid UUIDs', () => {
     expect(notificationRoute(sampleUuid, 'approval_needed')).toBe(`#/persetujuan/${sampleUuid}`)
+    expect(notificationRoute(sampleUuid, 'approval_reminder')).toBe(`#/persetujuan/${sampleUuid}`)
     expect(notificationRoute(sampleUuid, 'info_notice')).toBe(`#/persetujuan/${sampleUuid}`)
     expect(notificationRoute(sampleUuid, 'cancel_requested')).toBe(`#/pembatalan/${sampleUuid}`)
     expect(notificationRoute(sampleUuid, 'status_changed')).toBe(`#/leave/${sampleUuid}`)

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Card, Modal } from '../../components/ui'
 import { roleLabel, supabase } from '../../lib/account'
+import { buildEmployeeCsvTemplate, buildEmployeesCsv, parseEmployeeCsv, type EmployeeCsvParseResult } from '../../lib/employeeCsv'
 import { holidayCategory, holidayLabels } from '../../lib/holiday'
 import { defaultSyncYear, formatSyncSummary, SYNC_YEAR_OPTIONS, syncNationalHolidays } from '../../lib/holidaySync'
 import type { LedgerEntry } from '../../lib/leave-api'
 import { durationLabels, formatDay, formatDays, formatTime, LoadState, today, useLoad } from '../leave/shared'
 import { listHolidays, listJobs, listUnits, listWorkers, read, rpc, type Holiday, type Job, type Unit, type Worker } from './api'
+import { downloadBlob } from './download'
 import { CheckField, formValue, FormInput, FormTextArea, SaveForm, SelectField, useMutation } from './fields'
 import { HolidayAnnouncementPanel } from '../notifications/HolidayAnnouncementPanel'
 
@@ -62,12 +64,17 @@ function MasterSection({ kind, data, canManageAdmin, saved }: { kind: Master; da
   const [syncYear, setSyncYear] = useState(() => defaultSyncYear())
   const [syncBusy, setSyncBusy] = useState(false)
   const [syncError, setSyncError] = useState('')
+  const [importOpen, setImportOpen] = useState(false)
   const mutation = useMutation()
   const rows = { business_units: data.units, job_titles: data.jobs, employees: data.workers, holidays: data.holidays }[kind]
     .filter(row => ('full_name' in row
       ? matchesWorkerSearch(row, data, search)
       : row.name.toLowerCase().includes(search.trim().toLowerCase())))
   const title = masters[kind]
+  async function handleExportEmployees() {
+    const csv = buildEmployeesCsv(rows as Worker[], data.units, data.jobs)
+    await downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'karyawan-absenta.csv')
+  }
   async function handleSyncHolidays() {
     if (syncBusy) return
     setSyncBusy(true)
@@ -83,7 +90,13 @@ function MasterSection({ kind, data, canManageAdmin, saved }: { kind: Master; da
   }
   return <>
     <Card className="review-card">
-    <div className="review-line"><h2>{title}</h2><Button onClick={() => setEditing('new')}>Tambah</Button></div>
+    <div className="review-line"><h2>{title}</h2><div className="form-actions">
+      {kind === 'employees' && <>
+        <Button variant="secondary" onClick={() => void handleExportEmployees()}>Ekspor CSV</Button>
+        <Button variant="secondary" onClick={() => setImportOpen(true)}>Impor CSV</Button>
+      </>}
+      <Button onClick={() => setEditing('new')}>Tambah</Button>
+    </div></div>
     {kind === 'holidays' && canManageAdmin && <div className="review-sync-bar">
       <label htmlFor="holiday-sync-year" className="review-sync-label">Tahun</label>
       <select id="holiday-sync-year" className="review-sync-select" value={syncYear} disabled={syncBusy}
@@ -110,6 +123,10 @@ function MasterSection({ kind, data, canManageAdmin, saved }: { kind: Master; da
     </ul>}
     {editing && <MasterDialog kind={kind} data={data} row={editing === 'new' ? undefined : editing}
       close={() => setEditing(null)} saved={() => { setEditing(null); saved('Perubahan tersimpan.') }} />}
+    {importOpen && <ImportEmployeesDialog close={() => setImportOpen(false)} saved={message => {
+      setImportOpen(false)
+      saved(message)
+    }} />}
     {deleting && <Modal title="Hapus entri kalender" onClose={() => { if (!mutation.busy) setDeleting(null) }}>
       <div className="account-form"><p>{deleting.name} · {formatDay(deleting.holiday_date)}</p>
         {mutation.error && <p className="field-error" role="alert">{mutation.error}</p>}
@@ -232,6 +249,89 @@ function MasterDialog({ kind, data, row, close, saved }: { kind: Master; data: D
         </SelectField>
       </> : <CheckField name="active" label="Aktif" defaultChecked={row && 'is_active' in row ? row.is_active : true} />}
     </SaveForm>
+  </Modal>
+}
+
+function ImportEmployeesDialog({ close, saved }: { close: () => void; saved: (message: string) => void }) {
+  const [parsed, setParsed] = useState<EmployeeCsvParseResult | null>(null)
+  const [fileName, setFileName] = useState('')
+  const [parseError, setParseError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+
+  async function handleTemplate() {
+    const csv = buildEmployeeCsvTemplate()
+    await downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'template-karyawan-absenta.csv')
+  }
+
+  async function handleFileChange(file: File | null) {
+    setSubmitError('')
+    setParseError('')
+    setParsed(null)
+    setFileName(file?.name ?? '')
+    if (!file) return
+    try {
+      const content = await file.text()
+      setParsed(parseEmployeeCsv(content))
+    } catch {
+      setParseError('File CSV belum bisa dibaca.')
+    }
+  }
+
+  async function handleImport() {
+    if (busy || !parsed || parsed.rows.length === 0) return
+    setBusy(true)
+    setSubmitError('')
+    try {
+      const result = await rpc<{
+        inserted: number
+        skipped: number
+        errors: Array<{ row?: number; code?: string; message?: string } | string>
+      }>('fn_import_employees_csv', { p_rows: parsed.rows })
+      const errCount = Array.isArray(result.errors) ? result.errors.length : 0
+      const suffix = errCount > 0 ? `, ${errCount} gagal` : ''
+      saved(`Impor karyawan selesai: ${result.inserted} ditambahkan, ${result.skipped} dilewati${suffix}.`)
+    } catch (failure) {
+      setSubmitError(failure instanceof Error ? failure.message : 'Impor CSV belum berhasil.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <Modal title="Impor Karyawan (CSV)" onClose={() => { if (!busy) close() }}>
+    <div className="account-form">
+      <div className="form-actions">
+        <Button variant="secondary" disabled={busy} onClick={() => void handleTemplate()}>Unduh template CSV</Button>
+      </div>
+      <div className="field">
+        <label htmlFor="employee-csv-file">Pilih file CSV</label>
+        <input
+          id="employee-csv-file"
+          type="file"
+          accept=".csv,text/csv"
+          disabled={busy}
+          onChange={event => void handleFileChange(event.target.files?.[0] ?? null)}
+        />
+        {fileName && <p className="field-hint">{fileName}</p>}
+      </div>
+      {parseError && <p className="field-error" role="alert">{parseError}</p>}
+      {parsed && <div className="leave-preview-box" role="status">
+        <p><strong>{parsed.rows.length}</strong> baris siap diimpor · <strong>{parsed.errors.length}</strong> baris bermasalah</p>
+        {parsed.errors.length > 0 && <ul>
+          {parsed.errors.slice(0, 10).map((item, idx) => (
+            <li key={idx}>Baris {item.row}: {item.message}</li>
+          ))}
+          {parsed.errors.length > 10 && <li>…dan {parsed.errors.length - 10} baris bermasalah lainnya.</li>}
+        </ul>}
+      </div>}
+      {submitError && <p className="field-error" role="alert">{submitError}</p>}
+      <div className="form-actions">
+        <Button disabled={busy || !parsed || parsed.rows.length === 0} onClick={() => void handleImport()}>
+          {busy ? 'Mengimpor…' : 'Impor sekarang'}
+        </Button>
+        <Button variant="secondary" disabled={busy} onClick={close}>Tutup</Button>
+      </div>
+    </div>
   </Modal>
 }
 

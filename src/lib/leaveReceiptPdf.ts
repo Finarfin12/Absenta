@@ -9,8 +9,20 @@ export type LeaveReceiptApprover = {
   acted_at: string | null
 }
 
+export type LeavePdfStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'cancelled' | 'cancel_requested' | 'completed'
+
+export type LeavePdfMeta = {
+  title: string
+  badgeText: string
+  statusLabel: string
+  filename: string
+  badgeBg: [number, number, number]
+  badgeFg: [number, number, number]
+}
+
 export type LeaveReceiptData = {
   request_code: string
+  status?: LeavePdfStatus
   employee_name: string
   employee_code?: string | null
   business_unit_name?: string | null
@@ -18,7 +30,70 @@ export type LeaveReceiptData = {
   end_date: string
   duration_type: Duration
   working_days: number
+  reason?: string | null
   approvals: LeaveReceiptApprover[]
+}
+
+export function getLeavePdfMeta(status: LeavePdfStatus = 'approved', requestCode: string): LeavePdfMeta {
+  const safeCode = (requestCode || 'DRAF').replace(/[^a-zA-Z0-9_-]/g, '_')
+  switch (status) {
+    case 'draft':
+      return {
+        title: 'Draf Pengajuan Cuti Tahunan',
+        badgeText: 'Status: Draf (Belum Dikirim)',
+        statusLabel: 'Draf (Belum Dikirim)',
+        filename: `Draf-Cuti-${safeCode}.pdf`,
+        badgeBg: [224, 231, 255],
+        badgeFg: [55, 48, 163],
+      }
+    case 'pending':
+      return {
+        title: 'Draf Pengajuan Cuti Tahunan',
+        badgeText: 'Status: Menunggu Persetujuan',
+        statusLabel: 'Menunggu Persetujuan',
+        filename: `Draf-Cuti-${safeCode}.pdf`,
+        badgeBg: [254, 243, 199],
+        badgeFg: [146, 64, 14],
+      }
+    case 'cancel_requested':
+      return {
+        title: 'Draf Pengajuan Cuti Tahunan',
+        badgeText: 'Status: Pembatalan Diajukan',
+        statusLabel: 'Pembatalan Diajukan',
+        filename: `Draf-Cuti-${safeCode}.pdf`,
+        badgeBg: [254, 243, 199],
+        badgeFg: [146, 64, 14],
+      }
+    case 'rejected':
+      return {
+        title: 'Ringkasan Pengajuan Cuti Tahunan',
+        badgeText: 'Status: Ditolak',
+        statusLabel: 'Ditolak',
+        filename: `Ringkasan-Cuti-${safeCode}.pdf`,
+        badgeBg: [254, 226, 226],
+        badgeFg: [153, 27, 27],
+      }
+    case 'cancelled':
+      return {
+        title: 'Ringkasan Pengajuan Cuti Tahunan',
+        badgeText: 'Status: Dibatalkan',
+        statusLabel: 'Dibatalkan',
+        filename: `Ringkasan-Cuti-${safeCode}.pdf`,
+        badgeBg: [241, 245, 249],
+        badgeFg: [71, 85, 105],
+      }
+    case 'approved':
+    case 'completed':
+    default:
+      return {
+        title: 'Bukti Persetujuan Cuti Tahunan',
+        badgeText: 'Status: Disetujui',
+        statusLabel: 'Disetujui',
+        filename: `Bukti-Cuti-${safeCode}.pdf`,
+        badgeBg: [220, 252, 231],
+        badgeFg: [22, 101, 52],
+      }
+  }
 }
 
 const roleLabels: Record<Approver, string> = {
@@ -36,6 +111,7 @@ const decisionLabels: Record<LeaveReceiptApprover['status'], string> = {
 
 export async function generateLeaveReceiptPdf(data: LeaveReceiptData): Promise<Blob> {
   const { jsPDF } = await import('jspdf')
+  const meta = getLeavePdfMeta(data.status, data.request_code)
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', putOnlyUsedFonts: true })
 
   // Header band
@@ -47,7 +123,7 @@ export async function generateLeaveReceiptPdf(data: LeaveReceiptData): Promise<B
   doc.text('Absenta', 18, 15)
   doc.setFontSize(12)
   doc.setFont('helvetica', 'normal')
-  doc.text('Bukti Persetujuan Cuti Tahunan', 18, 24)
+  doc.text(meta.title, 18, 24)
   doc.setFontSize(10)
   doc.text(data.request_code, 192, 24, { align: 'right' })
 
@@ -56,12 +132,13 @@ export async function generateLeaveReceiptPdf(data: LeaveReceiptData): Promise<B
   let y = 46
 
   // Status badge pill
-  doc.setFillColor(220, 252, 231)
-  doc.roundedRect(18, y - 6, 42, 9, 2, 2, 'F')
-  doc.setTextColor(22, 101, 52)
   doc.setFontSize(10)
   doc.setFont('helvetica', 'bold')
-  doc.text('Status: Disetujui', 22, y)
+  const badgeWidth = Math.max(42, doc.getTextWidth(meta.badgeText) + 10)
+  doc.setFillColor(...meta.badgeBg)
+  doc.roundedRect(18, y - 6, badgeWidth, 9, 2, 2, 'F')
+  doc.setTextColor(...meta.badgeFg)
+  doc.text(meta.badgeText, 23, y)
   doc.setTextColor(23, 32, 51)
   y += 14
 
@@ -73,8 +150,11 @@ export async function generateLeaveReceiptPdf(data: LeaveReceiptData): Promise<B
     ['Bisnis Unit', data.business_unit_name || '-'],
     ['Periode Cuti', dateRange(data.start_date, data.end_date)],
     ['Durasi', `${durationLabels[data.duration_type]} · ${formatDays(data.working_days)}`],
-    ['Status', 'Disetujui'],
+    ['Status', meta.statusLabel],
   ]
+  if (data.reason?.trim()) {
+    rows.push(['Alasan', data.reason.trim()])
+  }
 
   doc.setFontSize(12)
   doc.setFont('helvetica', 'bold')
@@ -110,7 +190,13 @@ export async function generateLeaveReceiptPdf(data: LeaveReceiptData): Promise<B
     doc.setFontSize(10.5)
     doc.setFont('helvetica', 'normal')
     doc.setTextColor(71, 85, 105)
-    doc.text('Persetujuan eksekutif tercatat otomatis saat pengajuan dikirim.', 18, y)
+    doc.text(
+      data.status === 'draft'
+        ? 'Draf ini belum dikirim sehingga belum memiliki riwayat persetujuan.'
+        : 'Persetujuan eksekutif tercatat otomatis saat pengajuan dikirim.',
+      18,
+      y,
+    )
     y += 10
   } else {
     doc.setFontSize(10)
@@ -154,6 +240,6 @@ export async function downloadLeaveReceiptPdf(data: LeaveReceiptData) {
     import('../features/review/download'),
     generateLeaveReceiptPdf(data),
   ])
-  const safeCode = data.request_code.replace(/[^a-zA-Z0-9_-]/g, '_')
-  await downloadBlob(blob, `bukti-cuti-${safeCode}.pdf`)
+  const meta = getLeavePdfMeta(data.status, data.request_code)
+  await downloadBlob(blob, meta.filename)
 }

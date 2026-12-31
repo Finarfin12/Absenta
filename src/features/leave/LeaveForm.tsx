@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { FileDown } from 'lucide-react'
 import { Button, Card, InputField } from '../../components/ui'
+import type { Profile } from '../../lib/account'
 import { leaveDateErrors, type Duration } from '../../lib/leave'
 import { LeaveError, previewLeave, saveLeave, type LeaveDates, type LeaveRequest, type Preview } from '../../lib/leave-api'
 import { formatInsufficientBalanceMessage, summarizeLeavePreview } from '../../lib/leavePreview'
+import { downloadLeaveReceiptPdf } from '../../lib/leaveReceiptPdf'
 import { formatDays, TextArea, today } from './shared'
 
 type FieldErrors = Partial<Record<'start' | 'end' | 'reason' | 'attachment' | 'balance' | 'submit', string>>
 
-export function LeaveForm({ employee, request }: { employee: string; request?: LeaveRequest }) {
+export function LeaveForm({ employee, profile, request }: { employee: string; profile?: Profile; request?: LeaveRequest }) {
   const [duration, setDuration] = useState<Duration>(request?.duration_type ?? 'full_day')
   const [start, setStart] = useState(request?.start_date ?? '')
   const [end, setEnd] = useState(request?.end_date ?? '')
@@ -18,6 +21,7 @@ export function LeaveForm({ employee, request }: { employee: string; request?: L
   const [errors, setErrors] = useState<FieldErrors>({})
   const [preview, setPreview] = useState<{ key: string; data?: Preview; error?: LeaveError }>()
   const [busy, setBusy] = useState(false)
+  const [draftBusy, setDraftBusy] = useState(false)
   const [uncertain, setUncertain] = useState(false)
   const form = useRef<HTMLFormElement>(null)
   const attachmentInput = useRef<HTMLInputElement>(null)
@@ -79,6 +83,31 @@ export function LeaveForm({ employee, request }: { employee: string; request?: L
 
   function clearDates() {
     setErrors(previous => ({ ...previous, start: undefined, end: undefined, balance: undefined }))
+  }
+
+  async function downloadDraftPdf() {
+    if (!previewSummary || draftBusy) return
+    setErrors(previous => ({ ...previous, submit: undefined }))
+    setDraftBusy(true)
+    try {
+      await downloadLeaveReceiptPdf({
+        request_code: request?.request_code ?? 'DRAF',
+        status: 'draft',
+        employee_name: profile?.full_name ?? 'Karyawan',
+        employee_code: profile?.employee_code ?? null,
+        business_unit_name: profile?.business_units?.name ?? null,
+        start_date: start,
+        end_date: last,
+        duration_type: duration,
+        working_days: workingDays,
+        reason: reason.trim() || null,
+        approvals: [],
+      })
+    } catch {
+      setErrors(previous => ({ ...previous, submit: 'Draf PDF belum bisa diunduh.' }))
+    } finally {
+      setDraftBusy(false)
+    }
   }
 
   const returnTo = request ? '#/cuti-saya/' + request.id : '#/beranda'
@@ -158,6 +187,11 @@ export function LeaveForm({ employee, request }: { employee: string; request?: L
         <div className="form-actions">
           {uncertain ? <a className="button button-primary" href="#/cuti-saya">Buka Cuti saya</a>
             : <Button type="submit" disabled={busy}>{busy ? 'Menyimpan…' : request ? 'Simpan perubahan' : 'Kirim pengajuan'}</Button>}
+          {previewSummary && (
+            <Button variant="secondary" disabled={draftBusy} onClick={() => void downloadDraftPdf()}>
+              <FileDown size={17} aria-hidden="true" />{draftBusy ? 'Menyiapkan PDF…' : 'Unduh draf PDF'}
+            </Button>
+          )}
           <a className="button button-secondary" href={returnTo}>Kembali</a>
         </div>
       </Card>

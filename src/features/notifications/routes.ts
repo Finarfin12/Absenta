@@ -6,7 +6,7 @@ export function notificationRoute(requestId: string | null, type: string): strin
   if (type === 'app_update') return '#/pengaturan'
   if (type === 'holiday_announcement') return '#/beranda'
   if (!requestId || !uuid.test(requestId)) return null
-  if (type === 'approval_needed' || type === 'info_notice') return '#/persetujuan/' + requestId
+  if (type === 'approval_needed' || type === 'info_notice' || type === 'approval_reminder') return '#/persetujuan/' + requestId
   if (type === 'cancel_requested') return '#/pembatalan/' + requestId
   return '#/leave/' + requestId
 }

@@ -16,6 +16,8 @@ Release `0.1.9` fixes the Windows System Tray lock during NSIS auto-updates (`se
 
 Release `0.1.10` (with migrations `0011_absenta_mcp_v2.sql` and `0012_annual_quota_bulk.sql`) expands Absenta MCP to nine tools (`absenta_list_my_leaves` and `absenta_decide_approval` with `approval_id` on pending approvals), adds one-click bulk annual quota distribution for active employees (`fn_grant_annual_quota`), shows explicit calendar year and remaining/required day breakdowns on leave balance errors, and adds a quick reverse-correction action for HR balance adjustments while preserving the append-only ledger.
 
+Release `0.1.11` (with migration `0013_csv_import_and_approval_reminders.sql`) adds HR employee CSV export and bulk CSV import with template download and row-level validation (`fn_import_employees_csv`), adds automated and manual overdue approval reminders for pending requests older than 48 hours (`fn_send_overdue_approval_reminders` with `pg_cron` scheduling and `approval_reminder` deep-linking), and enables downloading draft and summary leave PDFs directly from the leave form and request detail views across all statuses.
+
 Phase 5 adds the Absenta MCP with nine tools for reading leave data, managing personal leave, and processing approvals. The same contract is available over Streamable HTTP and local stdio. See the [MCP guide](mcp-server/README.md) for setup and OAuth requirements.
 
 ## Run locally

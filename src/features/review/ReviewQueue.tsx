@@ -62,7 +62,24 @@ export function ReviewQueue({ role, canManageAdmin, requestId, cancellations }: 
     return rows
   })
   const [query, setQuery] = useState('')
+  const [reminderBusy, setReminderBusy] = useState(false)
+  const [reminderNotice, setReminderNotice] = useState('')
+  const [reminderError, setReminderError] = useState('')
   const nowMs = Date.now()
+  async function sendOverdueReminders() {
+    if (reminderBusy) return
+    setReminderBusy(true)
+    setReminderNotice('')
+    setReminderError('')
+    try {
+      const result = await rpc<{ reminded: number; skipped: number; hours: number }>('fn_send_overdue_approval_reminders', { p_hours: 48 })
+      setReminderNotice(`Pengingat >${result.hours} jam selesai: ${result.reminded} terkirim, ${result.skipped} dilewati.`)
+    } catch (failure) {
+      setReminderError(failure instanceof Error ? failure.message : 'Pengingat belum berhasil dikirim.')
+    } finally {
+      setReminderBusy(false)
+    }
+  }
   if (requestId) return <>
     <a className="button button-secondary review-back" href={base}>Kembali ke antrean</a>
     {!data ? <LoadState error={error} reload={reload} /> : data[0]
@@ -73,8 +90,17 @@ export function ReviewQueue({ role, canManageAdmin, requestId, cancellations }: 
   return <>
     <div className="leave-heading">
       <h1>{cancellations ? 'Permintaan pembatalan' : 'Antrean persetujuan'}</h1>
-      <Button variant="secondary" onClick={reload}>Muat ulang</Button>
+      <div className="form-actions">
+        {!cancellations && canManageAdmin && (
+          <Button variant="secondary" disabled={reminderBusy} onClick={() => void sendOverdueReminders()}>
+            {reminderBusy ? 'Mengirim…' : 'Kirim pengingat >48 jam'}
+          </Button>
+        )}
+        <Button variant="secondary" onClick={reload}>Muat ulang</Button>
+      </div>
     </div>
+    {reminderNotice && <p className="review-notice" role="status">{reminderNotice}</p>}
+    {reminderError && <p className="field-error" role="alert">{reminderError}</p>}
     {canManageAdmin && <a className="button button-secondary review-back"
       href={cancellations ? (role === 'hr' ? '#/persetujuan' : '#/administrasi') : '#/pembatalan'}>
       {cancellations ? (role === 'hr' ? 'Antrean persetujuan' : 'Administrasi') : 'Permintaan pembatalan'}
@@ -145,12 +171,14 @@ function ReviewDetail({ row, cancellations, reload }: { row: ReviewRow; cancella
     try {
       await downloadLeaveReceiptPdf({
         request_code: row.request_code,
+        status: row.status,
         employee_name: row.employee_name,
         business_unit_name: row.unit_name,
         start_date: row.start_date,
         end_date: row.end_date,
         duration_type: row.duration_type,
         working_days: row.working_days,
+        reason: row.reason,
         approvals: row.approvals.map(item => ({
           role: item.role,
           role_label: approverRoleLabel(item),
