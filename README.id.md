@@ -45,6 +45,8 @@ Terapkan migrasi `0005_absenta_notifications_push.sql` dan deploy `send-push-fcm
 
 Simpan `FCM_SERVICE_ACCOUNT_JSON` di Edge Function Secrets. `ABSENTA_FCM_MODE=mock` melaporkan jumlah perangkat yang memenuhi syarat dan mengirim 0 pesan. Mode `test` membatasi satu event ke sepuluh perangkat. Gunakan data uji terisolasi dan batasi seluruh sesi pengiriman nyata hingga sepuluh pesan. Aktifkan `live` setelah uji perangkat. Pasang installer Windows NSIS saat menguji toast agar aplikasi memakai identitas Start menu yang terdaftar.
 
+Untuk pengumuman rilis otomatis, terapkan migrasi `0014_announced_releases.sql`, deploy `notify-app-update` (`verify_jwt = false`), dan simpan `ABSENTA_RELEASE_WEBHOOK_SECRET` di Edge Function Secrets Supabase serta repository secrets GitHub Actions. Setiap kali GitHub Release (bukan draft maupun prerelease) dipublikasikan—atau dijalankan manual lewat `workflow_dispatch`—workflow `.github/workflows/notify-release.yml` mengirim `POST` bertanda secret ke `notify-app-update`. Fungsi memvalidasi format semver, menormalkan catatan rilis menjadi teks ringkas (maksimal 280 karakter dengan fallback default), lalu memanggil `public.fn_announce_app_update` agar setiap versi tercatat atomik di `public.announced_releases` dan dikirim tepat satu kali ke karyawan aktif (`app_update` di Pusat Notifikasi, push Android FCM lewat Database Webhook, dan toast Realtime Windows).
+
 ## Verifikasi
 
 ```powershell

@@ -45,6 +45,8 @@ Apply migration `0005_absenta_notifications_push.sql` and deploy `send-push-fcm`
 
 Set `FCM_SERVICE_ACCOUNT_JSON` in Edge Function Secrets. `ABSENTA_FCM_MODE=mock` reports eligible devices and sends zero messages. `test` limits one event to ten devices. Use isolated fixtures and cap the entire real-device test session at ten messages. Enable `live` after device verification. Install the Windows NSIS bundle to exercise native toast with the installed Start menu identity.
 
+For automated release announcements, apply migration `0014_announced_releases.sql`, deploy `notify-app-update` (`verify_jwt = false`), and configure `ABSENTA_RELEASE_WEBHOOK_SECRET` in both Supabase Edge Function secrets and GitHub Actions repository secrets. Whenever a non-draft, non-prerelease GitHub Release is published (or triggered manually via `workflow_dispatch`), `.github/workflows/notify-release.yml` sends a signed `POST` request to `notify-app-update`. The function validates the semver string, normalizes the release notes to plain text (up to 280 characters with a default fallback), and calls `public.fn_announce_app_update` so each version is atomically recorded in `public.announced_releases` and delivered once to active employees (`app_update` inbox entry, Android FCM push via the database webhook, and Windows Realtime toast).
+
 ## Verify
 
 ```powershell

@@ -21,3 +21,6 @@ verify_jwt = false
 
 [functions.broadcast-release-push]
 verify_jwt = false
+
+[functions.notify-app-update]
+verify_jwt = false
