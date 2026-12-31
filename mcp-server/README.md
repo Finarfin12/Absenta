@@ -1,6 +1,6 @@
 # MCP Absenta
 
-Paket ini menyediakan empat tool baca, pratinjau cuti, pengajuan cuti pribadi, dan pembatalan cuti pribadi. Kedua transport memakai kontrak dan RPC yang sama. Pengajuan serta pembatalan memerlukan persetujuan eksplisit pengguna dan `confirm: true`.
+Paket ini menyediakan **9 tool MCP** pada kedua transport (`stdio` lokal dan Remote Streamable HTTP `absenta-mcp`): lima tool baca/cek (`absenta_get_calendar`, `absenta_get_employee_balance`, `absenta_list_my_leaves`, `absenta_list_pending_approvals`, `absenta_get_monthly_summary`), pratinjau cuti (`absenta_preview_leave`), pengajuan cuti pribadi (`absenta_submit_leave`), pembatalan cuti pribadi (`absenta_cancel_leave`), serta persetujuan/penolakan antrean (`absenta_decide_approval`). Kedua transport memakai kontrak dan RPC yang sama. Semua tool aksi (`absenta_submit_leave`, `absenta_cancel_leave`, `absenta_decide_approval`) memerlukan persetujuan eksplisit pengguna dan `confirm: true`.
 
 ## Build dan konfigurasi lokal
 
@@ -50,7 +50,7 @@ env_vars = ["ABSENTA_SUPABASE_URL", "ABSENTA_SUPABASE_PUBLISHABLE_KEY", "ABSENTA
 
 ## Remote Streamable HTTP
 
-Setelah review, terapkan migrasi `0007_absenta_mcp.sql` sesudah `0006_absenta_super_admin.sql`, lalu deploy Edge Function `absenta-mcp` dengan konfigurasi di `supabase/config.toml`. Entry point memverifikasi Bearer dengan Supabase Auth dan meneruskan JWT yang sama ke Data API. Klien HTTP modern dapat mengirim `Authorization: Bearer <JWT sesi pengguna>` ke:
+Setelah review, terapkan migrasi `0007_absenta_mcp.sql` sesudah `0006_absenta_super_admin.sql` serta `0011_absenta_mcp_v2.sql` (menambahkan `fn_mcp_my_leaves` serta kolom `approval_id` dan `delegated` pada `fn_mcp_pending_approvals`), lalu deploy Edge Function `absenta-mcp` dengan konfigurasi di `supabase/config.toml`. Entry point memverifikasi Bearer dengan Supabase Auth dan meneruskan JWT yang sama ke Data API. Klien HTTP modern dapat mengirim `Authorization: Bearer <JWT sesi pengguna>` ke:
 
 ```text
 https://ergirrjijqalrgpdudct.supabase.co/functions/v1/absenta-mcp
@@ -71,7 +71,9 @@ Halaman persetujuan dan registrasi OAuth merupakan prasyarat integrasi web yang 
 
 - `business_unit` memakai nama unit persis, tanpa membedakan huruf besar dan kecil. Hari libur berlaku lintas unit.
 - Saldo dan ringkasan ledger memakai tahun berjalan di Jakarta. Pencarian mencocokkan potongan nama atau kode. Hasil dibatasi 100 karyawan aktif sesuai hak akses.
-- Antrean memakai peran kepegawaian serta penugasan atau delegasi yang aktif. Langkah yang menunggu urutan ditandai dengan `ready: false`.
+- `absenta_list_my_leaves` hanya mengembalikan pengajuan cuti milik pengguna sesi (`employee_id = actor`) beserta `request_id` dan daftar `approvals` yang terurut sesuai `sequence_order`. Mendukung filter `status`, `year`, dan `limit` (`1..100`, default `20`).
+- Antrean `absenta_list_pending_approvals` memakai peran kepegawaian serta penugasan atau delegasi yang aktif. Setiap item menyertakan `approval_id` (untuk dipakai di `absenta_decide_approval`), penanda `delegated`, dan penanda urutan `ready`.
+- `absenta_decide_approval` memanggil `fn_decide_leave` dengan `p_override = false`, wajib `confirm: true`, wajib menyertakan `note` saat `decision = 'rejected'`, dan menolak persetujuan diri sendiri.
 - Rekap bulanan tersedia untuk HR, Admin Aplikasi Utama, dan peninjau sesuai lingkup. Rekap menghitung pengajuan yang beririsan dengan bulan, lalu menghitung hari kerja di dalam bulan menurut kalender saat ini dan mengelompokkan hasil menurut unit serta status.
 - Pembatalan pengajuan `pending` menghasilkan `cancelled`. Pembatalan `approved` sebelum tanggal mulai memerlukan alasan dan menghasilkan `cancel_requested`.
-- Kalender dan antrean tidak menyertakan alasan maupun lampiran pengajuan rekan. Tool MCP v1 hanya mencakup baca dan cuti pribadi.
+- Kalender dan antrean tidak menyertakan alasan maupun lampiran pengajuan rekan.

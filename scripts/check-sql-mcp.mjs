@@ -10,15 +10,17 @@ import { createHttpHandler } from '../mcp-server/dist/supabase/functions/_shared
 const functions = {
   fn_mcp_calendar: ['p_start', 'p_end', 'p_unit'],
   fn_mcp_employee_balance: ['p_query'],
+  fn_mcp_my_leaves: ['p_status', 'p_year', 'p_limit'],
   fn_mcp_pending_approvals: ['p_role', 'p_unit'],
   fn_mcp_monthly_summary: ['p_year', 'p_month', 'p_unit'],
   fn_mcp_preview_leave: ['p_start', 'p_end', 'p_duration'],
   fn_submit_leave: ['p_start', 'p_end', 'p_duration', 'p_reason'],
   fn_request_leave_cancellation: ['p_request', 'p_reason'],
+  fn_decide_leave: ['p_approval', 'p_decision', 'p_note', 'p_override'],
 }
 const names = [
-  'get_calendar', 'get_employee_balance', 'list_pending_approvals', 'get_monthly_summary',
-  'preview_leave', 'submit_leave', 'cancel_leave',
+  'get_calendar', 'get_employee_balance', 'list_my_leaves', 'list_pending_approvals', 'get_monthly_summary',
+  'preview_leave', 'submit_leave', 'cancel_leave', 'decide_approval',
 ].map(name => 'absenta_' + name).sort()
 
 function fixtureJwt(user, role = 'authenticated') {
@@ -28,8 +30,9 @@ function fixtureJwt(user, role = 'authenticated') {
 
 export async function checkMcp({ conn, asAuth, scalar, people, date, decide, approval, pass }) {
   for (const signature of [
-    'fn_mcp_calendar(date,date,text)', 'fn_mcp_employee_balance(text)', 'fn_mcp_pending_approvals(text,text)',
-    'fn_mcp_monthly_summary(integer,integer,text)', 'fn_mcp_preview_leave(date,date,text)',
+    'fn_mcp_calendar(date,date,text)', 'fn_mcp_employee_balance(text)', 'fn_mcp_my_leaves(text,integer,integer)',
+    'fn_mcp_pending_approvals(text,text)', 'fn_mcp_monthly_summary(integer,integer,text)',
+    'fn_mcp_preview_leave(date,date,text)',
   ]) {
     assert.equal(await scalar(conn, "select has_function_privilege('anon',$1,'execute') as value",
       ['public.' + signature]), false)
@@ -164,6 +167,11 @@ export async function checkMcp({ conn, asAuth, scalar, people, date, decide, app
           }
           const queue = await join(who, 'list_pending_approvals', {})
           assert.equal(queue.some(row => row.request_id === requestId), who === 'hr' || who === 'pm')
+          if (who === 'hr' || who === 'pm') {
+            const entry = queue.find(row => row.request_id === requestId)
+            assert.ok(typeof entry.approval_id === 'string' && entry.approval_id.length > 0)
+            assert.equal(typeof entry.delegated, 'boolean')
+          }
           assert.doesNotMatch(JSON.stringify(queue), /reason|attachment_path|TEST-ABS-PRIVATE-REASON/)
           if (who === 'staff') {
             await call(who, 'get_monthly_summary', { ...month, business_unit }, /Akses ditolak/)
@@ -182,13 +190,23 @@ export async function checkMcp({ conn, asAuth, scalar, people, date, decide, app
         assert.ok(pmPreview.conflicts.includes('TEST-ABS-STAFF'))
         assert.equal(await count(), before + 1)
 
+        const staffLeaves = await call('staff', 'list_my_leaves', { status: 'pending', year: month.year, limit: 10 })
+        assert.ok(staffLeaves.some(row => row.request_id === requestId && Array.isArray(row.approvals) && row.approvals.length === 3))
+        assert.equal((await call('pm', 'list_my_leaves', { year: month.year })).some(row => row.request_id === requestId), false)
+
         await call('pm', 'cancel_leave', { request_id: requestId, confirm: true }, /milik Anda tidak ditemukan/)
         await call('staff', 'cancel_leave', { request_id: requestId, confirm: false }, /confirm: true/)
         assert.equal(await scalar(conn, 'select status as value from public.leave_requests where id=$1', [requestId]), 'pending')
         assert.equal(await call('staff', 'cancel_leave', { request_id: requestId, confirm: true }), 'cancelled')
 
         const approvedId = await call('staff', 'submit_leave', { ...submission, confirm: true })
-        for (const role of ['pm', 'hr', 'gm']) {
+        const pmQueue = await join('pm', 'list_pending_approvals', {})
+        const pmEntry = pmQueue.find(row => row.request_id === approvedId)
+        assert.ok(pmEntry && typeof pmEntry.approval_id === 'string')
+        await call('pm', 'decide_approval', { approval_id: pmEntry.approval_id, decision: 'approved', confirm: false }, /confirm: true/)
+        await call('pm', 'decide_approval', { approval_id: pmEntry.approval_id, decision: 'rejected', confirm: true }, /alasan penolakan/i)
+        assert.equal(await call('pm', 'decide_approval', { approval_id: pmEntry.approval_id, decision: 'approved', confirm: true }), 'pending')
+        for (const role of ['hr', 'gm']) {
           await decide(conn, people[role], await approval(approvedId, role), 'approved')
         }
         assert.equal(await scalar(conn, 'select status as value from public.leave_requests where id=$1', [approvedId]), 'approved')
@@ -197,7 +215,16 @@ export async function checkMcp({ conn, asAuth, scalar, people, date, decide, app
         await call('staff', 'cancel_leave', { ...cancel, confirm: false }, /confirm: true/)
         assert.equal(await scalar(conn, 'select status as value from public.leave_requests where id=$1', [approvedId]), 'approved')
         assert.equal(await call('staff', 'cancel_leave', { ...cancel, confirm: true }), 'cancel_requested')
-        pass('T-13 ' + transportName + ' 7 tools, role scope, privacy, confirmation, preview and both cancellation paths')
+
+        const rejectedId = await call('staff', 'submit_leave', { ...submission, confirm: true })
+        const pmRejectQueue = await join('pm', 'list_pending_approvals', {})
+        const pmRejectEntry = pmRejectQueue.find(row => row.request_id === rejectedId)
+        assert.ok(pmRejectEntry && typeof pmRejectEntry.approval_id === 'string')
+        assert.equal(await call('pm', 'decide_approval', {
+          approval_id: pmRejectEntry.approval_id, decision: 'rejected', note: 'TEST-ABS-REJECT-NOTE', confirm: true,
+        }), 'rejected')
+        assert.equal(await scalar(conn, 'select status as value from public.leave_requests where id=$1', [rejectedId]), 'rejected')
+        pass('T-13 ' + transportName + ' 9 tools, role scope, privacy, confirmation, preview, decide_approval and both cancellation paths')
       } finally {
         await Promise.all(Object.values(clients).map(client => client.close()))
       }
