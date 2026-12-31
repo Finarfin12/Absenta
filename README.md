@@ -14,7 +14,9 @@ Release `0.1.8` (with migration `0010_clear_read_notifications.sql`) adds full n
 
 Release `0.1.9` fixes the Windows System Tray lock during NSIS auto-updates (`set_allow_close`), switches personal leave attachment downloads to native file pickers on Android and Windows (`downloadBlob`), adds realtime `DELETE` notification sync, adds periodic 6-hour and reconnect update checks, adds status filtering in My Leave, adds quick search in the Approval Queue, adds a Sign Out button in Profile, fixes the delegation loading fallback text, and upgrades Android push notifications to the high-priority `absenta_alerts_v2` channel with default system ringtone and vibration.
 
-Phase 5 adds the Absenta MCP with seven tools for reading leave data and managing your own leave. The same contract is available over Streamable HTTP and local stdio. See the [MCP guide](mcp-server/README.md) for setup and OAuth requirements.
+Release `0.1.10` (with migrations `0011_absenta_mcp_v2.sql` and `0012_annual_quota_bulk.sql`) expands Absenta MCP to nine tools (`absenta_list_my_leaves` and `absenta_decide_approval` with `approval_id` on pending approvals), adds one-click bulk annual quota distribution for active employees (`fn_grant_annual_quota`), shows explicit calendar year and remaining/required day breakdowns on leave balance errors, and adds a quick reverse-correction action for HR balance adjustments while preserving the append-only ledger.
+
+Phase 5 adds the Absenta MCP with nine tools for reading leave data, managing personal leave, and processing approvals. The same contract is available over Streamable HTTP and local stdio. See the [MCP guide](mcp-server/README.md) for setup and OAuth requirements.
 
 ## Run locally
 

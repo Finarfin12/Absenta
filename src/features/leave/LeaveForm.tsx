@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, Card, InputField } from '../../components/ui'
 import { leaveDateErrors, type Duration } from '../../lib/leave'
 import { LeaveError, previewLeave, saveLeave, type LeaveDates, type LeaveRequest, type Preview } from '../../lib/leave-api'
-import { summarizeLeavePreview } from '../../lib/leavePreview'
+import { formatInsufficientBalanceMessage, summarizeLeavePreview } from '../../lib/leavePreview'
 import { formatDays, TextArea, today } from './shared'
 
 type FieldErrors = Partial<Record<'start' | 'end' | 'reason' | 'attachment' | 'balance' | 'submit', string>>
@@ -30,7 +30,7 @@ export function LeaveForm({ employee, request }: { employee: string; request?: L
   const current = key === preview?.key ? preview : undefined
   const previewSummary = current?.data ? summarizeLeavePreview(current.data) : undefined
   const years = previewSummary?.projections ?? []
-  const insufficient = previewSummary?.insufficient ?? false
+  const insufficientMessage = formatInsufficientBalanceMessage(years)
   const workingDays = previewSummary?.totalDays ?? 0
 
   useEffect(() => {
@@ -56,7 +56,7 @@ export function LeaveForm({ employee, request }: { employee: string; request?: L
     const issues: FieldErrors = { ...dateValidation }
     if (!reason.trim()) issues.reason = 'Isi alasan cuti.'
     if (current?.error?.field === 'date') issues.start = current.error.message
-    if (insufficient) issues.balance = 'Saldo cuti tahunan tidak mencukupi.'
+    if (insufficientMessage) issues.balance = insufficientMessage
     setAttempted(true)
     setErrors(issues)
     if (Object.keys(issues).length) { focusError(); return }
@@ -143,9 +143,10 @@ export function LeaveForm({ employee, request }: { employee: string; request?: L
           {previewSummary ? <div className="leave-preview-box">
             <dl className="leave-summary-totals">
               <div><dt>Hari kerja terpotong</dt><dd>{formatDays(workingDays)}</dd></div>
-              {years.map(year => <div key={year.year}><dt>Sisa saldo setelah disetujui{years.length > 1 ? ' ' + year.year : ''}</dt>
+              {years.map(year => <div key={year.year}><dt>Sisa saldo {year.year} setelah disetujui</dt>
                 <dd>{formatDays(year.projectedRemaining)}</dd></div>)}
             </dl>
+            {insufficientMessage && !errors.balance && <p className="field-error" role="status">{insufficientMessage}</p>}
             {previewSummary.conflictNames.length > 0 && <div className="leave-preview-conflict">
               <strong>Rekan satu unit sedang cuti</strong>
               <p>{previewSummary.conflictNames.join(', ')}.</p>

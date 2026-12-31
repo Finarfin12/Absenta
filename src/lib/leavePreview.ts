@@ -77,3 +77,18 @@ export function summarizeLeavePreview(preview: Preview): LeavePreviewSummary {
     conflictNames,
   }
 }
+
+const dayNumberFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 })
+
+export function formatInsufficientBalanceMessage(
+  projections: readonly LeaveYearProjection[],
+): string | null {
+  const short = projections.filter(item => item.projectedRemaining < 0)
+  if (short.length === 0) return null
+  return short
+    .map(
+      item =>
+        `Saldo cuti tahun ${item.year} tidak mencukupi (tersedia ${dayNumberFormat.format(item.availableBefore)} hari, butuh ${dayNumberFormat.format(item.days)} hari).`,
+    )
+    .join(' ')
+}

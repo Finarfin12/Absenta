@@ -238,9 +238,17 @@ function MasterDialog({ kind, data, row, close, saved }: { kind: Master; data: D
 function BalanceTools({ data, manual, notify }: { data: Data; manual: boolean; notify: (value: string) => void }) {
   const [employee, setEmployee] = useState('')
   const [year, setYear] = useState(today().slice(0, 4))
+  const [delta, setDelta] = useState('')
+  const [reason, setReason] = useState('')
+  const [bulkYear, setBulkYear] = useState(today().slice(0, 4))
+  const [bulkQuota, setBulkQuota] = useState('12')
+  const [bulkDescription, setBulkDescription] = useState('')
   const [revision, setRevision] = useState(0)
   const request = useRef<{ signature: string; id: string } | null>(null)
+  const bulkResult = useRef<{ year: number; quota: number; granted: number; skipped: number } | null>(null)
+  const reasonInput = useRef<HTMLTextAreaElement>(null)
   const mutation = useMutation()
+  const bulkMutation = useMutation()
   const ledger = useLoad(employee + '/' + year + '/' + revision, async signal => {
     if (manual || !employee || !/^[1-9]\d{3}$/.test(year)) return []
     return read<LedgerEntry[]>(await supabase!.from('leave_balance_ledger')
@@ -248,6 +256,17 @@ function BalanceTools({ data, manual, notify }: { data: Data; manual: boolean; n
       .eq('year', year).order('id', { ascending: false }).limit(25).abortSignal(signal))
   })
   useEffect(() => { notify('') }, [employee, year])
+  async function saveBulk(form: FormData) {
+    const p_year = Number(formValue(form, 'bulk-year'))
+    const p_quota = Number(formValue(form, 'bulk-quota'))
+    const p_description = formValue(form, 'bulk-description') || null
+    const result = await rpc<{ year: number; quota: number; granted: number; skipped: number }>('fn_grant_annual_quota', {
+      p_year,
+      p_quota,
+      p_description,
+    })
+    bulkResult.current = result
+  }
   async function save(form: FormData) {
     const p_employee = formValue(form, 'employee')
     if (!manual) {
@@ -261,11 +280,45 @@ function BalanceTools({ data, manual, notify }: { data: Data; manual: boolean; n
     if (request.current?.signature !== signature) request.current = { signature, id: crypto.randomUUID() }
     await rpc('fn_record_manual_leave', { p_id: request.current.id, ...params })
   }
+  function applyReverseAdjustment(entry: LedgerEntry) {
+    setDelta(String(-entry.delta_days))
+    setReason('Koreksi: ' + (entry.description || 'Penyesuaian saldo'))
+    requestAnimationFrame(() => {
+      reasonInput.current?.focus()
+    })
+  }
   return <>
+    {!manual && <Card className="review-card"><h2>Bagikan Kuota Tahunan</h2>
+      <SaveForm mutation={bulkMutation} save={saveBulk} label="Bagikan kuota"
+        onSaved={() => {
+          const result = bulkResult.current
+          bulkResult.current = null
+          setBulkDescription('')
+          setRevision(value => value + 1)
+          if (result) {
+            notify(`Kuota tahun ${result.year} dibagikan: ${result.granted} karyawan menerima ${formatDays(result.quota)}, ${result.skipped} dilewati.`)
+          } else {
+            notify('Kuota tahunan dibagikan.')
+          }
+        }}>
+        <div className="review-grid">
+          <FormInput label="Tahun" name="bulk-year" type="number" min={1900} max={9999} value={bulkYear}
+            onChange={event => setBulkYear(event.target.value)} required />
+          <FormInput label="Kuota per karyawan" name="bulk-quota" type="number" min={0.5} step={0.5} value={bulkQuota}
+            onChange={event => setBulkQuota(event.target.value)} required />
+        </div>
+        <FormInput label="Keterangan" name="bulk-description" value={bulkDescription}
+          onChange={event => setBulkDescription(event.target.value)} />
+      </SaveForm>
+    </Card>}
     <Card className="review-card"><h2>{manual ? 'Catat Manual' : 'Sesuaikan Saldo'}</h2>
-      <SaveForm key={revision} mutation={mutation} save={save} label={manual ? 'Catat cuti' : 'Simpan penyesuaian'}
+      <SaveForm key={manual ? revision : 'adjust'} mutation={mutation} save={save} label={manual ? 'Catat cuti' : 'Simpan penyesuaian'}
         onSaved={() => {
           request.current = null
+          if (!manual) {
+            setDelta('')
+            setReason('')
+          }
           setRevision(value => value + 1)
           notify(manual ? 'Cuti tahunan tercatat.' : 'Penyesuaian saldo tercatat.')
         }}>
@@ -287,10 +340,12 @@ function BalanceTools({ data, manual, notify }: { data: Data; manual: boolean; n
           <div className="review-grid">
             <FormInput label="Tahun" name="year" type="number" min={1900} max={9999} value={year}
               onChange={event => setYear(event.target.value)} required />
-            <FormInput label="Perubahan saldo" name="delta" type="number" step={0.5} required aria-describedby="balance-help" />
+            <FormInput label="Perubahan saldo" name="delta" type="number" step={0.5} value={delta}
+              onChange={event => setDelta(event.target.value)} required aria-describedby="balance-help" />
           </div>
           <p id="balance-help">Masukkan angka positif untuk menambah atau angka negatif untuk mengurangi saldo.</p>
-          <FormTextArea label="Alasan penyesuaian" id="balance-reason" name="reason" required />
+          <FormTextArea label="Alasan penyesuaian" id="balance-reason" name="reason" ref={reasonInput} value={reason}
+            onChange={event => setReason(event.target.value)} required />
         </>}
       </SaveForm>
     </Card>
@@ -299,6 +354,9 @@ function BalanceTools({ data, manual, notify }: { data: Data; manual: boolean; n
         <ul className="review-timeline">{ledger.data.map(entry => <li key={entry.id}>
           <strong>{entry.description ?? 'Mutasi saldo'}</strong>
           <p>{formatTime(entry.created_at)} · {entry.delta_days > 0 ? '+' : ''}{formatDays(entry.delta_days)} · Saldo {formatDays(entry.balance_after)}</p>
+          {entry.entry_type === 'hr_adjustment' && <div className="form-actions">
+            <Button variant="secondary" onClick={() => applyReverseAdjustment(entry)}>Koreksi balik</Button>
+          </div>}
         </li>)}</ul> : <LoadState error={ledger.error} reload={ledger.reload} />}
     </Card>}
   </>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findUnitConflicts, summarizeLeavePreview } from './leavePreview'
+import { findUnitConflicts, formatInsufficientBalanceMessage, summarizeLeavePreview } from './leavePreview'
 
 describe('leavePreview', () => {
   it('merangkum hari kerja, proyeksi sisa saldo, dan daftar bentrok tanpa duplikat', () => {
@@ -46,5 +46,33 @@ describe('leavePreview', () => {
     )
 
     expect(conflicts).toEqual(['Dedi', 'Rina'])
+  })
+
+  it('V110-01: memformat pesan saldo tidak mencukupi untuk 1 tahun', () => {
+    expect(
+      formatInsufficientBalanceMessage([
+        { year: 2027, days: 19, availableBefore: 0, projectedRemaining: -19, insufficient: true },
+      ]),
+    ).toBe('Saldo cuti tahun 2027 tidak mencukupi (tersedia 0 hari, butuh 19 hari).')
+  })
+
+  it('V110-02: memformat pesan saldo tidak mencukupi untuk setengah hari dan lintas tahun', () => {
+    expect(
+      formatInsufficientBalanceMessage([
+        { year: 2026, days: 2.5, availableBefore: 1, projectedRemaining: -1.5, insufficient: true },
+        { year: 2027, days: 1, availableBefore: 0, projectedRemaining: -1, insufficient: true },
+      ]),
+    ).toBe(
+      'Saldo cuti tahun 2026 tidak mencukupi (tersedia 1 hari, butuh 2,5 hari). Saldo cuti tahun 2027 tidak mencukupi (tersedia 0 hari, butuh 1 hari).',
+    )
+  })
+
+  it('V110-03: mengembalikan null bila semua proyeksi saldo mencukupi', () => {
+    expect(
+      formatInsufficientBalanceMessage([
+        { year: 2026, days: 2, availableBefore: 5, projectedRemaining: 3, insufficient: false },
+        { year: 2027, days: 1, availableBefore: 1, projectedRemaining: 0, insufficient: false },
+      ]),
+    ).toBeNull()
   })
 })
